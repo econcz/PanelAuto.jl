@@ -175,4 +175,18 @@ end
     @test abs(f[:aicc] + 0.428181995154707) < 1e-8
 end
 
+
+@testset "seasonal test guards as R" begin
+    x = [160.1, 129.7, 84.8, 120.1, 160.1, 124.9, 84.8, 116.9]
+    @test_throws ArgumentError seasonal_strength(x, 4)
+    @test (@test_logs (:warn,) nsdiffs(x, 4)) == 0
+    @test nsdiffs(vcat(x, 169.7), 4) == 1
+    y = vcat([NaN, 5.0], fill(NaN, 8))
+    @test_throws ArgumentError na_interp(y, 4)
+    @test (@test_logs (:warn,) nsdiffs(y, 4)) == 0
+    z = zeros(16); z[7] = NaN
+    @test isnan(seasonal_strength(z, 4))
+    @test nsdiffs(z, 4) == 0
+end
+
 end

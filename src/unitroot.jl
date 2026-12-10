@@ -379,6 +379,8 @@ function na_interp(x::AbstractVector, m::Int = 1)
     x     = Float64.(collect(x))
     missg = isnan.(x)
     any(missg) || return x
+    count(.!missg) < 2 &&
+        throw(ArgumentError("need at least two non-missing values to interpolate"))
     orig  = copy(x)
     n     = length(x)
     tt    = collect(1.0:n)
@@ -424,6 +426,9 @@ variances, as in R.
 """
 function seasonal_strength(y::AbstractVector, m::Int)
     y     = Float64.(collect(y))
+    # stl() of R
+    (m < 2 || length(y) <= 2m) &&
+        throw(ArgumentError("series is not periodic or has less than two periods"))
     missg = isnan.(y)
     x     = any(missg) ? na_interp(y, m) : y
     season, trend, _ = _stl(x, m)
@@ -438,19 +443,33 @@ end
 forecast's nsdiffs(test = "seas"): one seasonal difference if the seasonal
 strength exceeds 0.64.
 """
+# runTests() of nsdiffs(): an error of the test gives no difference
+function _seas_test(x, m, D)
+    try
+        seasonal_strength(x, m) > 0.64
+    catch e
+        e isa ArgumentError || e isa LinearAlgebra.LAPACKException ||
+            e isa LinearAlgebra.SingularException || rethrow()
+        @warn "The seasonal unit root test encountered an error when " *
+              "testing for seasonal difference $(D + 1): $(sprint(showerror, e)); " *
+              "$D seasonal differences will be used."
+        false
+    end
+end
+
 function nsdiffs(x::AbstractVector, m::Int; max_D::Int = 1)
     x = Float64.(collect(x))
     D = 0
     is_constant(x) && return D
     m <= 1 && throw(ArgumentError("Non seasonal data"))
     m >= length(x) && return 0
-    dodiff = seasonal_strength(x, m) > 0.64
+    dodiff = _seas_test(x, m, D)
     while dodiff && D < max_D
         D += 1
         x  = x[m+1:end] .- x[1:end-m]
         is_constant(x) && return D
         dodiff = (length(x) >= 2m && D < max_D) ?
-                 seasonal_strength(x, m) > 0.64 : false
+                 _seas_test(x, m, D) : false
     end
     D
 end

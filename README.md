@@ -738,7 +738,7 @@ is_constant(x) -> Bool
 kpss_stat(x) -> Float64
 ```
 
-`ndiffs` and `nsdiffs` are forecast's functions with `test = "kpss"` and `test = "seas"`; `seasonal_strength` is `seas.heuristic()`, which first fills missing values with `na_interp`, forecast's `na.interp()` (linear interpolation, or a robust STL decomposition for seasonal series); `is_constant` is forecast's `is.constant()` (a mean relative difference of at most 1.5·10⁻⁸).
+`ndiffs` and `nsdiffs` are forecast's functions with `test = "kpss"` and `test = "seas"`; `seasonal_strength` is `seas.heuristic()`, which first fills missing values with `na_interp`, forecast's `na.interp()` (linear interpolation, or a robust STL decomposition for seasonal series); `is_constant` is forecast's `is.constant()` (a mean relative difference of at most 1.5·10⁻⁸). As in R, `seasonal_strength` throws an `ArgumentError` for at most two seasonal periods, `na_interp` for fewer than two observed values, and a strength of 0/0 is NaN; `nsdiffs` then warns and uses no seasonal difference.
 
 ### Panels: `panelauto`
 
