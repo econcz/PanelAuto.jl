@@ -1,0 +1,25 @@
+# Changelog
+
+All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.0.0] – 2026-12-02
+
+The first release: the Julia implementation of pypanelauto 1.0.0, i.e. of `auto.arima()` and `ets()` of the R package forecast (9.0) and of `panelauto()` of the R package rpanelauto (1.2.0). The preparation of version 1.0.0 — code, tests and documentation — was assisted by Claude (Anthropic), an AI assistant.
+
+### Added
+
+- `arima`: a line-by-line port of R's `stats::arima()` — the Kalman-filter likelihood, the conditional sum of squares, the initial covariance of Gardner, Harvey and Phillips (1980), the parameter transforms and the CSS-ML, ML and CSS fits with R's `maInvert()` — returning an `ArimaFit`.
+- `optim`: the BFGS and Nelder–Mead minimizers of R's `optim()` with its central-difference gradient and `optimhess()`.
+- `auto_arima` and `forecast_arima`: the Hyndman–Khandakar algorithm of `auto.arima()` with its default arguments (STL seasonal strength, KPSS, stepwise and bulk search, CSS approximation, drift and mean, `xreg`, `trace`) and forecasts as `forecast.Arima()`.
+- `ets` and `forecast_ets`: the exponential smoothing state space models of `ets()` and the analytical forecast variances of the model classes 1–3.
+- `panelauto`, `as_data_frame`, `summarize`, `panelauto_heterogeneity` and `panelauto_forecast` on `DataFrame`s, with calendar periods for dates at frequency 1, 4 and 12, `gaps`, `time_step`, `on_error`, `progress`, `reverse`, `preestimation`, `postestimation`, `keep_models` and `save`.
+- `ndiffs`, `nsdiffs`, `seasonal_strength`, `is_constant`, `kpss_stat`.
+- `PanelAutoError` and `as_dict`.
+- Tests against the results of R (forecast 9.0.2, rpanelauto 1.2.0) on 11 R datasets and the Grunfeld data.
+
+### Fixed
+
+- `ets`: a perfect fit (sum of squared errors 0, criterion −Inf) is selected as in R, so a linear trend such as 1, …, 36 gets ETS(A,A,N) and forecasts 37, 38, ….
+- `arima`: a negative gain of the Kalman filter gives NaN (as C's `log()` in R) instead of a `DomainError` and an infinite score, so `auto_arima(ldeaths; m = 12, approximation = true)` refits and selects ARIMA(3,0,0)(2,1,0)[12] with drift, as R.
+- `panelauto`: groups that print alike get distinct labels (suffix `#2`).
+
