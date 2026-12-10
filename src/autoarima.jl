@@ -186,13 +186,16 @@ function auto_arima(y::AbstractVector; m::Integer = 1, d = nothing,
                                    ["xreg$i" for i in 1:size(xreg, 2)])
     end
     approximation === nothing && (approximation = length(x) > 150 || m > 12)
+    freq = m < 1 ? 1 : round(Int, m)              # R's frequency(x)
     if is_constant(x)
         fit = allowmean ? arima(x; fixed = [mean(filter(!isnan, x))]) :
                           arima(x; include_mean = false)
         _arima_criteria!(fit)
         fit[:x] = orig_x; fit[:constant] = true; fit[:xreg] = nothing
         fit[:m] = 1; fit[:ic_name] = ic
-        _finish!(fit, x)
+        # forecast.Arima() repeats the first value of such a series
+        fit[:constant_series] = true
+        _finish!(fit, x, freq)
         return fit
     end
     m = !seasonal ? 1 : m < 1 ? 1 : round(Int, m)
@@ -276,7 +279,7 @@ function auto_arima(y::AbstractVector; m::Integer = 1, d = nothing,
         end
         _arima_criteria!(fit)
         fit[:x] = orig_x; fit[:m] = m; fit[:ic_name] = ic
-        _finish!(fit, x)
+        _finish!(fit, x, freq)
         return fit
     end
     if m > 1
@@ -424,7 +427,7 @@ function auto_arima(y::AbstractVector; m::Integer = 1, d = nothing,
     (bestfit[:ic] == Inf && method != "CSS") &&
         throw(PanelAutoError("No suitable ARIMA model found"))
     bestfit[:x] = orig_x; bestfit[:m] = m; bestfit[:ic_name] = ic
-    _finish!(bestfit, x)
+    _finish!(bestfit, x, freq)
     trace && println("\n Best model: ", arima_string(bestfit; padding = true), "\n")
     bestfit
 end
@@ -442,13 +445,21 @@ function _arima_criteria!(fit::ArimaFit)
     fit[:aicc] = fit[:aic] + 2npar * (nstar / (nstar - npar - 1) - 1)
     fit[:bic]  = fit[:aic] + npar * ((nstar > 0 ? log(nstar) :
                                       nstar == 0 ? -Inf : NaN) - 2)
+    # Arima() adjusts the residual variance to be unbiased
+    fit[:sigma2] = sum(abs2, filter(!isnan, res)) / (nstar - npar + 1)
     fit
 end
 
-function _finish!(fit::ArimaFit, x::AbstractVector)
+function _finish!(fit::ArimaFit, x::AbstractVector, freq::Int = 1)
     res = fit[:residuals]
     fit[:fitted] = length(res) == length(x) ? x .- res : nothing
     delete!(fit.d, :ic)
+    # stats::arima() takes the period of a non-seasonal model from the
+    # frequency of the series, as R's auto.arima() reports it
+    a = get(fit.d, :arma, nothing)
+    if a !== nothing && a[3] == a[4] == a[7] == 0
+        a = collect(a); a[5] = freq; fit[:arma] = a
+    end
     fit
 end
 
@@ -482,6 +493,12 @@ function forecast_arima(fit::ArimaFit, h::Int = 10; level = [80, 95],
     fc, var = kalman_forecast(h, fit[:model])
     mean_ = fc .+ xm
     se    = sqrt.(var .* fit[:sigma2])
+    if get(fit.d, :constant_series, false)
+        # forecast.Arima(): the first value of a constant series, without
+        # uncertainty
+        mean_ = fill(Float64(fit[:x][1]), h)
+        se    = zeros(h)
+    end
     lv    = Float64.(collect(level))
     z     = _qnorm.(0.5 .+ lv ./ 200)
     (mean = mean_, se = se, lower = mean_ .- se * z', upper = mean_ .+ se * z',

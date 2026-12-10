@@ -733,11 +733,12 @@ horizon (1–30) of the average multistep mean squared error `amse`.
 ndiffs(x; alpha = 0.05, max_d = 2) -> Int
 nsdiffs(x, m; max_D = 1) -> Int
 seasonal_strength(y, m) -> Float64
+na_interp(x, m = 1) -> Vector{Float64}
 is_constant(x) -> Bool
 kpss_stat(x) -> Float64
 ```
 
-`ndiffs` and `nsdiffs` are forecast's functions with `test = "kpss"` and `test = "seas"`; `seasonal_strength` is `seas.heuristic()`; `is_constant` is forecast's `is.constant()` (a mean relative difference of at most 1.5·10⁻⁸).
+`ndiffs` and `nsdiffs` are forecast's functions with `test = "kpss"` and `test = "seas"`; `seasonal_strength` is `seas.heuristic()`, which first fills missing values with `na_interp`, forecast's `na.interp()` (linear interpolation, or a robust STL decomposition for seasonal series); `is_constant` is forecast's `is.constant()` (a mean relative difference of at most 1.5·10⁻⁸).
 
 ### Panels: `panelauto`
 
@@ -871,7 +872,7 @@ The first release, the Julia implementation of pypanelauto 1.0.0:
 
 - `auto_arima`, `arima`, `forecast_arima`: R's `auto.arima()`, `stats::arima()` and `forecast.Arima()`, with R's Kalman filter, CSS, parameter transforms and `optim()` minimizers.
 - `ets`, `forecast_ets`: R's `ets()` and `forecast.ets()`.
-- `ndiffs`, `nsdiffs`, `seasonal_strength`, `is_constant`, `kpss_stat`.
+- `ndiffs`, `nsdiffs`, `seasonal_strength`, `na_interp`, `is_constant`, `kpss_stat`.
 - `panelauto`, `as_data_frame`, `summarize`, `panelauto_heterogeneity`, `panelauto_forecast`: rpanelauto 1.2.0 in Julia.
 
 See [CHANGELOG.md](https://github.com/econcz/PanelAuto.jl/blob/main/CHANGELOG.md).

@@ -87,9 +87,11 @@ function ndiffs(x::AbstractVector; alpha::Real = 0.05, max_d::Int = 2)
 end
 
 # ------------------------------------------------------------------------------
-# STL (stl.f of R, without robustness weights)
+# STL (stl.f of R, with robustness weights)
 # ------------------------------------------------------------------------------
-function _stlest(y, n, len, ideg, xs, nleft, nright, w)
+function _stlest(y, n, len, ideg, xs, nleft, nright, w, userw, rw)
+    # loess estimate at xs from y[nleft:nright]; with userw, the neighborhood
+    # weights are multiplied by the robustness weights rw
     rng = n - 1.0
     h   = Float64(max(xs - nleft, nright - xs))
     len > n && (h += (len - n) ÷ 2)
@@ -100,6 +102,7 @@ function _stlest(y, n, len, ideg, xs, nleft, nright, w)
         r = abs(j - xs)
         if r <= h9
             w[j] = r <= h1 ? 1.0 : (1.0 - (r / h)^3)^3
+            userw && (w[j] *= rw[j])
             a += w[j]
         end
     end
@@ -123,7 +126,7 @@ function _stlest(y, n, len, ideg, xs, nleft, nright, w)
     ys, true
 end
 
-function _stless(y, n, len, ideg, njump)
+function _stless(y, n, len, ideg, njump, userw, rw)
     ys, res = zeros(n), zeros(n)
     if n < 2
         ys[1] = y[1]
@@ -134,7 +137,7 @@ function _stless(y, n, len, ideg, njump)
     if len >= n
         nleft, nright = 1, n
         for i in 1:newnj:n
-            v, ok = _stlest(y, n, len, ideg, i, nleft, nright, res)
+            v, ok = _stlest(y, n, len, ideg, i, nleft, nright, res, userw, rw)
             ys[i] = ok ? v : y[i]
         end
     elseif newnj == 1
@@ -144,7 +147,7 @@ function _stless(y, n, len, ideg, njump)
             if i > nsh && nright != n
                 nleft += 1; nright += 1
             end
-            v, ok = _stlest(y, n, len, ideg, i, nleft, nright, res)
+            v, ok = _stlest(y, n, len, ideg, i, nleft, nright, res, userw, rw)
             ys[i] = ok ? v : y[i]
         end
     else
@@ -157,7 +160,7 @@ function _stless(y, n, len, ideg, njump)
             else
                 nleft, nright = i - nsh + 1, len + i - nsh
             end
-            v, ok = _stlest(y, n, len, ideg, i, nleft, nright, res)
+            v, ok = _stlest(y, n, len, ideg, i, nleft, nright, res, userw, rw)
             ys[i] = ok ? v : y[i]
         end
     end
@@ -170,7 +173,7 @@ function _stless(y, n, len, ideg, njump)
         end
         k = ((n - 1) ÷ newnj) * newnj + 1
         if k != n
-            v, ok = _stlest(y, n, len, ideg, n, nleft, nright, res)
+            v, ok = _stlest(y, n, len, ideg, n, nleft, nright, res, userw, rw)
             ys[n] = ok ? v : y[n]
             if k != n - 1
                 delta = (ys[n] - ys[k]) / (n - k)
@@ -183,19 +186,21 @@ function _stless(y, n, len, ideg, njump)
     ys
 end
 
-function _stlss(y, n, np_, ns, isdeg, nsjump)
+function _stlss(y, n, np_, ns, isdeg, nsjump, userw, rw)
     season = zeros(n + 2np_)
     for j in 1:np_
         k     = (n - j) ÷ np_ + 1
         work1 = [y[(i - 1) * np_ + j] for i in 1:k]
+        work3 = userw ? [rw[(i - 1) * np_ + j] for i in 1:k] : ones(k)
         work2 = zeros(k + 2)
-        work2[2:k+1] .= _stless(work1, k, ns, isdeg, nsjump)
+        work2[2:k+1] .= _stless(work1, k, ns, isdeg, nsjump, userw, work3)
         work4  = zeros(k)
         nright = min(ns, k)
-        v, ok  = _stlest(work1, k, ns, isdeg, 0, 1, nright, work4)
+        v, ok  = _stlest(work1, k, ns, isdeg, 0, 1, nright, work4, userw, work3)
         work2[1] = ok ? v : work2[2]
         nleft  = max(1, k - ns + 1)
-        v, ok  = _stlest(work1, k, ns, isdeg, k + 1, nleft, k, work4)
+        v, ok  = _stlest(work1, k, ns, isdeg, k + 1, nleft, k, work4, userw,
+                         work3)
         work2[k + 2] = ok ? v : work2[k + 1]
         for mm in 1:k+2
             season[(mm - 1) * np_ + j] = work2[mm]
@@ -222,33 +227,209 @@ function _nextodd(x::Real)
     isodd(y) ? y : y + 1
 end
 
-"""
-    seasonal_strength(y, m)
+# R's psort() of stl.f (partial sorting, Singleton's algorithm), kept exactly,
+# as R's robustness weights depend on it: it leaves short segments at the
+# start unsorted
+function _psort!(a::Vector{Float64}, ind::Vector{Int})
+    n, ni = length(a), length(ind)
+    (n < 2 || ni == 0) && return a
+    il, iu, indl, indu = zeros(Int, 16), zeros(Int, 16), zeros(Int, 16),
+                         zeros(Int, 16)
+    jl, ju = 1, ni
+    indl[1], indu[1] = 1, ni
+    i, j, m = 1, n, 1
+    k = l = p = 0
+    t = 0.0
+    @label L161
+    i < j && @goto L10
+    @label L166
+    m -= 1
+    m == 0 && return a
+    i, j, jl, ju = il[m], iu[m], indl[m], indu[m]
+    jl <= ju || @goto L166
+    @label L173
+    j - i > 10 || @goto L174
+    @label L10
+    k = i
+    ij = (i + j) ÷ 2
+    t = a[ij]
+    if a[i] > t
+        a[ij] = a[i]; a[i] = t; t = a[ij]
+    end
+    l = j
+    if a[j] < t
+        a[ij] = a[j]; a[j] = t; t = a[ij]
+        if a[i] > t
+            a[ij] = a[i]; a[i] = t; t = a[ij]
+        end
+    end
+    @label L181
+    l -= 1
+    if a[l] <= t
+        tt = a[l]
+        @label L186
+        k += 1
+        a[k] >= t || @goto L186
+        k > l && @goto L183
+        a[l] = a[k]; a[k] = tt
+    end
+    @goto L181
+    @label L183
+    indl[m], indu[m] = jl, ju
+    p = m
+    m += 1
+    if l - i <= j - k
+        il[p], iu[p] = k, j
+        j = l
+        @label L193
+        jl > ju && @goto L166
+        if ind[ju] > j
+            ju -= 1
+            @goto L193
+        end
+        indl[p] = ju + 1
+    else
+        il[p], iu[p] = i, l
+        i = k
+        @label L200
+        jl > ju && @goto L166
+        if ind[jl] < i
+            jl += 1
+            @goto L200
+        end
+        indu[p] = jl - 1
+    end
+    @goto L173
+    @label L174
+    if i != 1
+        i -= 1
+        @label L209
+        i += 1
+        i == j && @goto L166
+        t = a[i + 1]
+        if a[i] > t
+            k = i
+            @label L216
+            a[k + 1] = a[k]
+            k -= 1
+            t >= a[k] || @goto L216
+            a[k + 1] = t
+        end
+        @goto L209
+    end
+    @goto L161
+end
 
-forecast's seas.heuristic(): the seasonal strength max(0, min(1, 1 - var(R)
-/ var(R + S))) of mstl(), i.e. stl(s.window = 11) for one seasonal period
-`m`.
-"""
-function seasonal_strength(y::AbstractVector, m::Int)
-    y  = Float64.(collect(y))
+# R's stl(ts(y, frequency = m), s.window = 11[, robust = TRUE]): the seasonal
+# and trend components and the robustness weights (inner = 2 and outer = 0,
+# or inner = 1 and outer = 15 with `robust`)
+function _stl(y::Vector{Float64}, m::Int; robust::Bool = false)
     n  = length(y)
     ns = 11
     nt = max(3, _nextodd(ceil(1.5 * m / (1 - 1.5 / ns))))
     iseven(nt) && (nt += 1)
     nl = max(3, _nextodd(m))
     iseven(nl) && (nl += 1)
-    trend  = zeros(n)
-    season = zeros(n)
-    for _ in 1:2
-        w1 = y .- trend
-        w2 = _stlss(w1, n, m, ns, 0, ceil(Int, ns / 10))
-        w3 = _stlma(_stlma(_stlma(w2, n + 2m, m), n + m + 1, m), n + 2, 3)
-        w1 = _stless(w3, n, nl, 1, ceil(Int, nl / 10))
-        season = w2[m+1:m+n] .- w1
-        trend  = _stless(y .- season, n, nt, 1, ceil(Int, nt / 10))
+    ni, no = robust ? (1, 15) : (2, 0)
+    trend, season, rw = zeros(n), zeros(n), ones(n)
+    userw, k = false, 0
+    while true
+        for _ in 1:ni
+            w1 = y .- trend
+            w2 = _stlss(w1, n, m, ns, 0, ceil(Int, ns / 10), userw, rw)
+            w3 = _stlma(_stlma(_stlma(w2, n + 2m, m), n + m + 1, m), n + 2, 3)
+            w1 = _stless(w3, n, nl, 1, ceil(Int, nl / 10), false, rw)
+            season = w2[m+1:m+n] .- w1
+            trend  = _stless(y .- season, n, nt, 1, ceil(Int, nt / 10),
+                             userw, rw)
+        end
+        k += 1
+        k > no && break
+        # stlrwt(): bisquare weights of the residuals scaled by 6 MAD
+        r    = abs.(y .- trend .- season)
+        mid1 = n ÷ 2 + 1
+        mid2 = n - mid1 + 1
+        rs   = _psort!(copy(r), [mid1, mid2])
+        cmad = 3.0 * (rs[mid1] + rs[mid2])
+        c9, c1 = 0.999 * cmad, 0.001 * cmad
+        rw   = [ri <= c1 ? 1.0 : ri <= c9 ? (1.0 - (ri / cmad)^2)^2 : 0.0
+                for ri in r]
+        userw = true
     end
-    rem = y .- season .- trend
-    max(0.0, min(1.0, 1 - var(rem) / var(rem .+ season)))
+    no <= 0 && (rw = ones(n))
+    season, trend, rw
+end
+
+_approx(tt, idx, v) = [begin
+        t <= idx[1] ? v[1] : t >= idx[end] ? v[end] :
+        (i = searchsortedlast(idx, t);
+         idx[i] == t ? v[i] :
+         v[i] + (v[i + 1] - v[i]) * (t - idx[i]) / (idx[i + 1] - idx[i]))
+    end for t in tt]
+
+"""
+    na_interp(x, m = 1)
+
+forecast's na.interp(): linear interpolation of missing values for
+non-seasonal or short series; otherwise a regression on Fourier terms and a
+polynomial trend, a robust STL decomposition, and linear interpolation of the
+seasonally adjusted series plus the seasonal component.
+"""
+function na_interp(x::AbstractVector, m::Int = 1)
+    x     = Float64.(collect(x))
+    missg = isnan.(x)
+    any(missg) || return x
+    orig  = copy(x)
+    n     = length(x)
+    tt    = collect(1.0:n)
+    idx   = tt[.!missg]
+    lo, hi = extrema(x[.!missg])
+    rng   = hi - lo
+    if m <= 1 || count(.!missg) <= 2m
+        return _approx(tt, idx, x[.!missg])
+    end
+    # lm(x ~ fourier(x, K) + poly(tt, degree)); the predictions do not depend
+    # on the basis of the polynomial
+    K    = min(m ÷ 2, 5)
+    cols = Vector{Vector{Float64}}([ones(n)])
+    for k in 1:K
+        p = k / m
+        isinteger(2p) || push!(cols, sinpi.(2p .* tt))
+        push!(cols, cospi.(2p .* tt))
+    end
+    deg = min(max(n ÷ 10, 1), 6)
+    z   = (tt .- mean(tt)) ./ std(tt; corrected = false)
+    for d in 1:deg
+        push!(cols, z .^ d)
+    end
+    X    = reduce(hcat, cols)
+    beta = X[.!missg, :] \ x[.!missg]
+    x[missg] .= (X * beta)[missg]
+    season, _, _ = _stl(x, m; robust = true)
+    sa   = _approx(tt, idx, (x .- season)[.!missg])
+    x[missg] .= sa[missg] .+ season[missg]
+    if maximum(x) > hi + 0.5rng || minimum(x) < lo - 0.5rng
+        return _approx(tt, idx, orig[.!missg])
+    end
+    x
+end
+
+"""
+    seasonal_strength(y, m)
+
+forecast's seas.heuristic(): the seasonal strength max(0, min(1, 1 - var(R)
+/ var(R + S))) of mstl(), i.e. stl(s.window = 11) for one seasonal period
+`m`; missing values are interpolated by na.interp() and left out of the
+variances, as in R.
+"""
+function seasonal_strength(y::AbstractVector, m::Int)
+    y     = Float64.(collect(y))
+    missg = isnan.(y)
+    x     = any(missg) ? na_interp(y, m) : y
+    season, trend, _ = _stl(x, m)
+    rem = (x .- season .- trend)[.!missg]
+    s   = season[.!missg]
+    max(0.0, min(1.0, 1 - var(rem) / var(rem .+ s)))
 end
 
 """

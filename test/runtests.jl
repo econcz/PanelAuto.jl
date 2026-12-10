@@ -129,4 +129,50 @@ end
     @test f[:aicc] == Inf && isapprox(f[:loglik], -18.25822; atol = 1e-5)
 end
 
+
+NS = [10.2, 9.8, 10.5, 9.9, 10.1, 9.7, 10.4, 10.0, 9.6, 10.3, 9.9, 10.2,
+      9.8, 10.1, 10.4, 9.7, 10.0, 10.3, 9.9, 10.1]
+SE = [160.1, 129.7, 84.8, 120.1, 160.1, 124.9, 84.8, 116.9, 169.7, 140.9,
+      89.7, 123.3, 187.5, 144.1, 92.9, 120.1, 176.1, 147.3, 94.4, 132.9]
+
+@testset "missing values in the seasonal tests as R" begin
+    # na.interp() and the robust STL of R (forecast 9.0.2)
+    x = copy(SE); x[[1, 20]] .= NaN
+    @test isapprox(PanelAuto.na_interp(x, 4)[[1, 20]],
+                   [160.817981583907, 124.820463831156]; atol = 1e-9)
+    s, t, w = PanelAuto._stl(copy(SE), 4; robust = true)
+    @test isapprox(s[1:4], [40.5435717168755, 10.1974598172874,
+                            -41.1535843306477, -9.57311534966658]; atol = 1e-9)
+    @test isapprox(w[1:7], [0.999852927250893, 0.999722885547083, 0, 0, 1, 0,
+                            0.789925732673086]; atol = 1e-9)
+    ns7 = copy(NS); ns7[7] = NaN
+    se7 = copy(SE); se7[7] = NaN
+    @test abs(seasonal_strength(ns7, 4) - 0.182926605868313) < 1e-10
+    @test abs(seasonal_strength(se7, 4) - 0.989058896205654) < 1e-10
+    @test nsdiffs(ns7, 4) == 0 && nsdiffs(se7, 4) == 1
+    f = auto_arima(ns7; m = 4)
+    @test arima_string(f) == "ARIMA(1,0,0) with non-zero mean"
+    @test abs(f[:aicc] - 1.6305270598387) < 1e-8
+    f = auto_arima(se7; m = 4)
+    @test collect(f[:arma]) == [0, 0, 1, 0, 4, 0, 1]
+    @test abs(f[:aicc] - 108.216904478677) < 1e-8
+end
+
+@testset "constant series: forecasts and period as R" begin
+    for allowmean in (false, true)
+        fc = forecast_arima(auto_arima(fill(5.0, 10); allowmean = allowmean), 2)
+        @test all(fc.mean .== 5) && all(fc.lower .== 5) && all(fc.upper .== 5)
+    end
+    f  = auto_arima(repeat([10, 20, 15, 25.0], 6); m = 4)
+    fc = forecast_arima(f, 2)
+    @test abs(f[:sigma2] - 6.74999325000675e-05) < 1e-15
+    @test isapprox(fc.lower[:, 2], [9.98389726075791, 19.9838972607579];
+                   atol = 1e-8)
+    f  = auto_arima(collect(1:12.0) .^ 2)
+    @test abs(f[:sigma2] - 4.00000289994008) < 1e-10
+    f  = auto_arima(NS; m = 4)
+    @test collect(f[:arma]) == [2, 0, 0, 0, 4, 0, 0]
+    @test abs(f[:aicc] + 0.428181995154707) < 1e-8
+end
+
 end

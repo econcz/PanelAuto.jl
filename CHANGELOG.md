@@ -23,5 +23,9 @@ The first release: the Julia implementation of pypanelauto 1.0.0, i.e. of `auto.
 - `ets`: a perfect fit (sum of squared errors 0, criterion −Inf) is selected as in R, so a linear trend such as 1, …, 36 gets ETS(A,A,N) and forecasts 37, 38, ….
 - `arima`: a negative gain of the Kalman filter gives NaN (as C's `log()` in R) instead of a `DomainError` and an infinite score, so `auto_arima(ldeaths; m = 12, approximation = true)` refits and selects ARIMA(3,0,0)(2,1,0)[12] with drift, as R.
 - `auto_arima`: as `forecast::Arima()` in R, a constant series, a constant difference and one observation get AICc and BIC −Inf (they were missing), the drift of a constant difference is shown ("ARIMA(0,1,0) with drift"), and a series with missing values is constant only if all values are missing, as `is.constant()` in R (so 2, 4, NaN, 8, … gets the search of R, not a perfect fit).
+- `nsdiffs` and `seasonal_strength`: missing values (e.g. from `gaps = "fill"`) are interpolated by a port of R's `na.interp()` (with the robust STL of R's `stl(robust = TRUE)`, including its partial sort) and left out of the variances, as `seas.heuristic()` in R. The seasonal strength was NaN, which gave D = 0; `na_interp` is new.
+- `forecast_arima`: a constant series gets the forecasts of `forecast.Arima()` in R, its first value without uncertainty, also with `allowmean = false` (they were 0 ± 9.8).
+- `auto_arima`: a constant difference gets the unbiased residual variance of `forecast::Arima()` in R (it was 0), so its prediction intervals agree with R.
+- `auto_arima`: a non-seasonal model of a seasonal series keeps the period of the series in `arma`, as R, so `as_data_frame` reports `period` 4 or 12, not 1.
 - `panelauto`: groups that print alike get distinct labels (suffix `#2`).
 

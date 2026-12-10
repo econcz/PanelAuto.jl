@@ -25,7 +25,8 @@ import SpecialFunctions: erfinv
 
 export PanelAutoError, ArimaFit, EtsFit, StateSpace, PanelAutoResult,
        arima, arima_string, auto_arima, forecast_arima, ets, forecast_ets,
-       ndiffs, nsdiffs, seasonal_strength, is_constant, kpss_stat, optim,
+       ndiffs, nsdiffs, seasonal_strength, na_interp, is_constant, kpss_stat,
+       optim,
        panelauto, as_data_frame, panelauto_heterogeneity, panelauto_forecast,
        summarize, as_dict
 
