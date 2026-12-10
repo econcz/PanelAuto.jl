@@ -75,6 +75,36 @@ times (warn, stop or fill with `NaN`), `on_error` a failing series (stop,
 warn or skip), `reverse` estimates in reverse time order (backcasts), `progress` reports
 the number of estimated groups.
 Further keyword arguments are passed to `estimate`.
+
+# Examples
+
+Examples 6 and 7 of Stata's `xtarimau` and Example 6 of `xtetsu`, on the
+Grunfeld data (`test/data/grunfeld.csv` of the repository):
+
+```julia
+using PanelAuto, DataFrames, DelimitedFiles
+M, _ = readdlm("test/data/grunfeld.csv", ','; header = true)
+d  = DataFrame(company = Int.(M[:, 1]), year = Int.(M[:, 2]),
+               invest = Float64.(M[:, 3]), mvalue = Float64.(M[:, 4]))
+d3 = d[d.company .<= 3, :]
+
+# xtarimau invest if company <= 3, r forecast(2) heterogeneity
+r = panelauto(d3, "invest", ["company", "year"])
+as_data_frame(r).aicc            # 240.115, 234.516, 185.175
+panelauto_forecast(r, 2)         # firm 1, 1955: 1548.23 [1309.62, 1786.84]
+panelauto_heterogeneity(r)
+
+# xtarimau invest if company <= 3, r reverse forecast(1)
+b = panelauto(d3, "invest", ["company", "year"]; reverse = true)
+panelauto_forecast(b, 1)         # firm 1, 1934: 256.07 [17.46, 494.68]
+
+# xtarimau mvalue, r ic(bic): further keywords go to the estimator
+m = panelauto(d, "mvalue", ["company", "year"]; ic = "bic")
+
+# xtetsu invest if company <= 3, forecast(2)
+e = panelauto(d3, "invest", ["company", "year"]; estimate = ets)
+as_data_frame(e).aicc            # 254.632, 254.170, 202.200
+```
 """
 function panelauto(data::DataFrame, vars, dimensions; estimate = auto_arima,
                    frequency::Integer = 1, preestimation = nothing,

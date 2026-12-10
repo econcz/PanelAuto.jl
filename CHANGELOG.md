@@ -16,6 +16,7 @@ The first release: the Julia implementation of pypanelauto 1.0.0, i.e. of `auto.
 - `ndiffs`, `nsdiffs`, `seasonal_strength`, `is_constant`, `kpss_stat`.
 - `PanelAutoError` and `as_dict`.
 - Tests against the results of R (forecast 9.0.2, rpanelauto 1.2.0) on 11 R datasets and the Grunfeld data.
+- The Grunfeld investment data (ten firms, Stata's `webuse grunfeld`) in the test data, on which the README (Example 17) and the docstring of `panelauto` reproduce the R-compatible examples of the help files of Stata's `xtarimau` and `xtetsu`.
 
 ### Fixed
 
