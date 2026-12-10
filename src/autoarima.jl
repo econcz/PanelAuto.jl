@@ -189,6 +189,7 @@ function auto_arima(y::AbstractVector; m::Integer = 1, d = nothing,
     if is_constant(x)
         fit = allowmean ? arima(x; fixed = [mean(filter(!isnan, x))]) :
                           arima(x; include_mean = false)
+        _arima_criteria!(fit)
         fit[:x] = orig_x; fit[:constant] = true; fit[:xreg] = nothing
         fit[:m] = 1; fit[:ic_name] = ic
         _finish!(fit, x)
@@ -267,6 +268,13 @@ function auto_arima(y::AbstractVector; m::Integer = 1, d = nothing,
                   period = m, xreg = xreg, xreg_names = xreg_names,
                   method = meth)
         end
+        if xreg === nothing && (D > 0 && d == 0 || D == 0 && d == 1)
+            fit[:xreg] = reshape(collect(1.0:length(x)), :, 1)
+            fit[:xreg_names] = ["drift"]
+        elseif xreg !== nothing
+            fit[:xreg] = xreg; fit[:xreg_names] = xreg_names
+        end
+        _arima_criteria!(fit)
         fit[:x] = orig_x; fit[:m] = m; fit[:ic_name] = ic
         _finish!(fit, x)
         return fit
@@ -422,6 +430,21 @@ function auto_arima(y::AbstractVector; m::Integer = 1, d = nothing,
 end
 
 # fitted values: x - residuals (fitted.Arima() with h = 1)
+# the AICc and BIC of forecast::Arima(), which auto.arima() returns for a
+# constant series or differences
+function _arima_criteria!(fit::ArimaFit)
+    res   = Float64.(fit[:residuals])
+    ok    = findall(!isnan, res)
+    n     = isempty(ok) ? 0 : count(!isnan, res[first(ok):last(ok)])
+    arma  = fit[:arma]
+    nstar = n - arma[6] - arma[7] * arma[5]
+    npar  = count(fit[:mask]) + 1
+    fit[:aicc] = fit[:aic] + 2npar * (nstar / (nstar - npar - 1) - 1)
+    fit[:bic]  = fit[:aic] + npar * ((nstar > 0 ? log(nstar) :
+                                      nstar == 0 ? -Inf : NaN) - 2)
+    fit
+end
+
 function _finish!(fit::ArimaFit, x::AbstractVector)
     res = fit[:residuals]
     fit[:fitted] = length(res) == length(x) ? x .- res : nothing

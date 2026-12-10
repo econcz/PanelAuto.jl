@@ -32,7 +32,7 @@ Version 1.0.0 is the Julia implementation of [pypanelauto](https://github.com/ec
 - [Limitations](#limitations)
 - [What's New in 1.0.0](#whats-new-in-100)
 - [Citing](#citing)
-- [Acknowledgements](#acknowledgements) · [Bibliography](#bibliography) · [License](#license)
+- [Acknowledgments](#acknowledgments) · [Bibliography](#bibliography) · [License](#license)
 
 ## Installation
 
@@ -709,7 +709,7 @@ three letters of the error (A, M, Z), the trend (N, A, M, Z) and the season (N, 
 `damped` : *Bool* or *nothing*, default = *nothing*<br>
 damped trends only (*true*), none (*false*) or both (*nothing*).
 
-`additive_only`, `allow_multiplicative_trend`, `restrict` : *Bool*, defaults = *False, False, True*<br>
+`additive_only`, `allow_multiplicative_trend`, `restrict` : *Bool*, defaults = *false, false, true*<br>
 restrict the space to additive models, add multiplicative trends, exclude the models with infinite variance.
 
 `ic` : *String*, default = *"aicc"*<br>
@@ -880,7 +880,7 @@ See [CHANGELOG.md](https://github.com/econcz/PanelAuto.jl/blob/main/CHANGELOG.md
 
 Bolotov, I. (2026). *PanelAuto.jl: Automatic ARIMA and Exponential Smoothing Estimation in Time Series and Multidimensional Panels*. Julia package version 1.0.0. <https://github.com/econcz/PanelAuto.jl>
 
-## Acknowledgements
+## Acknowledgments
 
 The port of the R sources (stats::arima, optim, forecast's auto.arima and ets) — code, tests and documentation — was prepared with the assistance of Claude (Anthropic), an AI assistant.
 

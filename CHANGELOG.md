@@ -22,5 +22,6 @@ The first release: the Julia implementation of pypanelauto 1.0.0, i.e. of `auto.
 
 - `ets`: a perfect fit (sum of squared errors 0, criterion −Inf) is selected as in R, so a linear trend such as 1, …, 36 gets ETS(A,A,N) and forecasts 37, 38, ….
 - `arima`: a negative gain of the Kalman filter gives NaN (as C's `log()` in R) instead of a `DomainError` and an infinite score, so `auto_arima(ldeaths; m = 12, approximation = true)` refits and selects ARIMA(3,0,0)(2,1,0)[12] with drift, as R.
+- `auto_arima`: as `forecast::Arima()` in R, a constant series, a constant difference and one observation get AICc and BIC −Inf (they were missing), the drift of a constant difference is shown ("ARIMA(0,1,0) with drift"), and a series with missing values is constant only if all values are missing, as `is.constant()` in R (so 2, 4, NaN, 8, … gets the search of R, not a perfect fit).
 - `panelauto`: groups that print alike get distinct labels (suffix `#2`).
 

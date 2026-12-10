@@ -107,4 +107,26 @@ end
     @test forecast_ets(e, 12)[:mean] ≈ 37:48
 end
 
+
+@testset "constant and short series as R (forecast 9.0.2)" begin
+    # a constant series, a constant difference and one observation are
+    # perfect fits: loglik Inf, AIC, AICc and BIC -Inf, with drift where R
+    # has it; NaN makes a series non-constant, as is.constant() in R
+    for (x, s, f2) in ((fill(5.0, 10), "ARIMA(0,0,0) with non-zero mean", [5.0, 5.0]),
+                       ([5.0], "ARIMA(0,0,0) with non-zero mean", [5.0, 5.0]),
+                       (collect(1.0:10), "ARIMA(0,1,0) with drift", [11.0, 12.0]))
+        f = auto_arima(x)
+        @test arima_string(f) == s && f[:loglik] == Inf
+        @test f[:aic] == f[:aicc] == f[:bic] == -Inf
+        @test forecast_arima(f, 2)[:mean] ≈ f2
+    end
+    f = auto_arima([2, 4, NaN, 8, 10, 12, 14.0])
+    @test arima_string(f) == "ARIMA(0,1,0)"
+    @test [f[:loglik], f[:aicc], f[:bic]] ≈ [-11.36280605, 26.05894544, 24.33505001] atol = 1e-6
+    f = auto_arima([209.9, 355.3])
+    @test [f[:loglik], f[:aicc], f[:bic]] ≈ [-11.41056, 14.82112, 24.20741] atol = 1e-5
+    f = auto_arima([209.9, 355.3, 469.9])
+    @test f[:aicc] == Inf && isapprox(f[:loglik], -18.25822; atol = 1e-5)
+end
+
 end

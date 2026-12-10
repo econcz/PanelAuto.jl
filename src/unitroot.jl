@@ -13,7 +13,10 @@ forecast's is.constant(): all.equal(x, rep(x[1], length(x))), i.e. a mean
 relative difference of at most 1.5e-8.
 """
 function is_constant(x::AbstractArray)
-    x = filter(!isnan, Float64.(vec(collect(x))))
+    x = Float64.(vec(collect(x)))
+    # a missing value differs from a number in all.equal(): a series with
+    # missing values is constant only if all values are missing
+    any(isnan, x) && return all(isnan, x)
     length(x) <= 1 && return true
     out = x .== x[1]
     all(out) && return true
