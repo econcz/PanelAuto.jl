@@ -158,6 +158,14 @@ SE = [160.1, 129.7, 84.8, 120.1, 160.1, 124.9, 84.8, 116.9, 169.7, 140.9,
     @test abs(f[:aicc] - 108.216904478677) < 1e-8
 end
 
+@testset "bulk search keeps the period as R" begin
+    for m in (4, 12)
+        f = auto_arima(NS; m = m, stepwise = false)
+        @test collect(f[:arma]) == [2, 0, 0, 0, m, 0, 0]
+        @test isapprox(f[:aicc], -0.4281819952; atol = 1e-8)
+    end
+end
+
 @testset "constant series: forecasts and period as R" begin
     for allowmean in (false, true)
         fc = forecast_arima(auto_arima(fill(5.0, 10); allowmean = allowmean), 2)

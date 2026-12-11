@@ -313,7 +313,7 @@ function auto_arima(y::AbstractVector; m::Integer = 1, d = nothing,
                                xreg_names, offset, allowdrift, allowmean,
                                method)
         bestfit[:x] = orig_x; bestfit[:m] = m; bestfit[:ic_name] = ic
-        _finish!(bestfit, x)
+        _finish!(bestfit, x, freq)
         trace && println("\n Best model: ", arima_string(bestfit; padding = true), "\n")
         return bestfit
     end

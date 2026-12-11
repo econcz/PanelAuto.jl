@@ -19,6 +19,9 @@ The first release: the Julia implementation of pypanelauto 1.0.0, i.e. of `auto.
 - The Grunfeld investment data (ten firms, Stata's `webuse grunfeld`) in the test data, on which the README (Example 17) and the docstring of `panelauto` reproduce the R-compatible examples of the help files of Stata's `xtarimau` and `xtetsu`.
 
 ### Fixed
+- With `stepwise = false`, a non-seasonal model of a seasonal series keeps the
+  period in `arma`, as R, so that `as_data_frame` reports, e.g., period 4 (the
+  bulk search reset it to 1).
 
 - `ets`: a perfect fit (sum of squared errors 0, criterion −Inf) is selected as in R, so a linear trend such as 1, …, 36 gets ETS(A,A,N) and forecasts 37, 38, ….
 - `arima`: a negative gain of the Kalman filter gives NaN (as C's `log()` in R) instead of a `DomainError` and an infinite score, so `auto_arima(ldeaths; m = 12, approximation = true)` refits and selects ARIMA(3,0,0)(2,1,0)[12] with drift, as R.
