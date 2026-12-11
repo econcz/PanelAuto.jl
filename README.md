@@ -2,7 +2,7 @@
 
 **PanelAuto.jl** brings the automatic time-series estimators of the R package [forecast](https://cran.r-project.org/package=forecast) to Julia and applies them to every series of a multidimensional panel. `auto_arima` is the Hyndman–Khandakar (2008) algorithm of `auto.arima()`, and `ets` selects the best exponential smoothing state space model ETS(E,T,S) of Hyndman et al. (2002, 2008), as `ets()` does. Both are ported line by line from R, together with the routines they rest on: R's `stats::arima()` (the Kalman-filter likelihood of Gardner, Harvey and Phillips, 1980, and the conditional sum of squares), the BFGS and Nelder–Mead minimizers of R's `optim()`, the KPSS test and the STL decomposition. The selected models, criteria and forecasts are therefore those of R (see [Correspondence with R, Python and Stata](#correspondence-with-r-python-and-stata)). `panelauto` estimates every series of a panel (a `DataFrame` in long format) and collects one table of the selected models, the dispersion of their orders or components across the panels, and forecasts or backcasts of all series. All calculations use `Float64` precision.
 
-Version 1.0.0 is the Julia implementation of [pypanelauto](https://github.com/econcz/pypanelauto) 1.0.0 and corresponds to the R package [rpanelauto](https://github.com/econcz/rpanelauto) 1.2.0 with forecast 9.0 and to the Stata commands `arimaauto` (option `r`), `etsauto`, [`xtarimau`](https://github.com/econcz/stata-xtarimau) and [`xtetsu`](https://github.com/econcz/stata-xtetsu). To reverse time series and estimate models on the reversed data, see [PanelRev.jl](https://github.com/econcz/PanelRev.jl) (R: [rpanelrev](https://github.com/econcz/rpanelrev), Python: [pypanelrev](https://github.com/econcz/pypanelrev), Stata: [`xtrevu`](https://github.com/econcz/stata-xtrevu)). Changes between versions are listed in [CHANGELOG.md](https://github.com/econcz/PanelAuto.jl/blob/main/CHANGELOG.md).
+Version 1.1.0 is the Julia implementation of [pypanelauto](https://github.com/econcz/pypanelauto) 1.1.0 and corresponds to the R package [rpanelauto](https://github.com/econcz/rpanelauto) 1.1.0 with forecast 9.0 and to the Stata commands `arimaauto` (option `r`), `etsauto`, [`xtarimau`](https://github.com/econcz/stata-xtarimau) and [`xtetsu`](https://github.com/econcz/stata-xtetsu). To reverse time series and estimate models on the reversed data, see [PanelRev.jl](https://github.com/econcz/PanelRev.jl) (R: [rpanelrev](https://github.com/econcz/rpanelrev), Python: [pypanelrev](https://github.com/econcz/pypanelrev), Stata: [`xtrevu`](https://github.com/econcz/stata-xtrevu)). Changes between versions are listed in [CHANGELOG.md](https://github.com/econcz/PanelAuto.jl/blob/main/CHANGELOG.md).
 
 ## Contents
 
@@ -30,7 +30,7 @@ Version 1.0.0 is the Julia implementation of [pypanelauto](https://github.com/ec
 - [Warnings and Troubleshooting](#warnings-and-troubleshooting)
 - [Correspondence with R, Python and Stata](#correspondence-with-r-python-and-stata)
 - [Limitations](#limitations)
-- [What's New in 1.0.0](#whats-new-in-100)
+- [What's New in 1.1.0](#whats-new-in-110)
 - [Citing](#citing)
 - [Acknowledgments](#acknowledgments) · [Bibliography](#bibliography) · [License](#license)
 
@@ -850,12 +850,12 @@ The BFGS (`vmmin`) and Nelder–Mead (`nmmin`) minimizers of R with numerical gr
 
 ## Correspondence with R, Python and Stata
 
-| Reference | PanelAuto.jl 1.0.0 |
+| Reference | PanelAuto.jl 1.1.0 |
 |---|---|
 | `auto.arima()` (forecast 9.0.2) on AirPassengers, log(AirPassengers), UKgas, lynx, USAccDeaths, WWWusage, nottem, sunspot.year, austres, ldeaths, uspop | the same model and constant, AICc identical to 10⁻⁷ |
 | `ets()` on the same 11 series | the same model, AICc identical to 10⁻⁷ |
-| `rpanelauto::panelauto()` 1.2.0 (Grunfeld) | models, criteria, heterogeneity, forecasts and backcasts identical |
-| pypanelauto 1.0.0 | identical results |
+| `rpanelauto::panelauto()` 1.1.0 (Grunfeld) | models, criteria, heterogeneity, forecasts and backcasts identical |
+| pypanelauto 1.1.0 | identical results |
 | Stata `arimaauto, r`, `etsauto`, `xtarimau, r`, `xtetsu` | the same models; criteria within about 10⁻³ (Stata's own optimizer) |
 
 These results are asserted by the test suite (`julia --project test/runtests.jl`).
@@ -866,20 +866,20 @@ These results are asserted by the test suite (`julia --project test/runtests.jl`
 - `ets`: missing values, too few observations (n ≤ #parameters + 4) and constant series throw an error; models with a multiplicative trend have point forecasts only.
 - `panelauto` estimates the panels sequentially (R's `parallel_panels` is not available; `progress = true` reports the groups) and measures time in the units of the time dimension.
 
-## What's New in 1.0.0
+## What's New in 1.1.0
 
-The first release, the Julia implementation of pypanelauto 1.0.0:
+The first release, the Julia implementation of pypanelauto 1.1.0:
 
 - `auto_arima`, `arima`, `forecast_arima`: R's `auto.arima()`, `stats::arima()` and `forecast.Arima()`, with R's Kalman filter, CSS, parameter transforms and `optim()` minimizers.
 - `ets`, `forecast_ets`: R's `ets()` and `forecast.ets()`.
 - `ndiffs`, `nsdiffs`, `seasonal_strength`, `na_interp`, `is_constant`, `kpss_stat`.
-- `panelauto`, `as_data_frame`, `summarize`, `panelauto_heterogeneity`, `panelauto_forecast`: rpanelauto 1.2.0 in Julia.
+- `panelauto`, `as_data_frame`, `summarize`, `panelauto_heterogeneity`, `panelauto_forecast`: rpanelauto 1.1.0 in Julia.
 
 See [CHANGELOG.md](https://github.com/econcz/PanelAuto.jl/blob/main/CHANGELOG.md).
 
 ## Citing
 
-Bolotov, I. (2026). *PanelAuto.jl: Automatic ARIMA and Exponential Smoothing Estimation in Time Series and Multidimensional Panels*. Julia package version 1.0.0. <https://github.com/econcz/PanelAuto.jl>
+Bolotov, I. (2026). *PanelAuto.jl: Automatic ARIMA and Exponential Smoothing Estimation in Time Series and Multidimensional Panels*. Julia package version 1.1.0. <https://github.com/econcz/PanelAuto.jl>
 
 ## Acknowledgments
 

@@ -2,9 +2,9 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.0.0] – 2026-12-02
+## [1.1.0] – 2026-12-11
 
-The first release: the Julia implementation of pypanelauto 1.0.0, i.e. of `auto.arima()` and `ets()` of the R package forecast (9.0) and of `panelauto()` of the R package rpanelauto (1.2.0). The preparation of version 1.0.0 — code, tests and documentation — was assisted by Claude (Anthropic), an AI assistant.
+The first release: the Julia implementation of pypanelauto 1.1.0, i.e. of `auto.arima()` and `ets()` of the R package forecast (9.0) and of `panelauto()` of the R package rpanelauto (1.1.0). The preparation of version 1.1.0 — code, tests and documentation — was assisted by Claude (Anthropic), an AI assistant.
 
 ### Added
 
@@ -15,7 +15,7 @@ The first release: the Julia implementation of pypanelauto 1.0.0, i.e. of `auto.
 - `panelauto`, `as_data_frame`, `summarize`, `panelauto_heterogeneity` and `panelauto_forecast` on `DataFrame`s, with calendar periods for dates at frequency 1, 4 and 12, `gaps`, `time_step`, `on_error`, `progress`, `reverse`, `preestimation`, `postestimation`, `keep_models` and `save`.
 - `ndiffs`, `nsdiffs`, `seasonal_strength`, `is_constant`, `kpss_stat`.
 - `PanelAutoError` and `as_dict`.
-- Tests against the results of R (forecast 9.0.2, rpanelauto 1.2.0) on 11 R datasets and the Grunfeld data.
+- Tests against the results of R (forecast 9.0.2, rpanelauto 1.1.0) on 11 R datasets and the Grunfeld data.
 - The Grunfeld investment data (ten firms, Stata's `webuse grunfeld`) in the test data, on which the README (Example 17) and the docstring of `panelauto` reproduce the R-compatible examples of the help files of Stata's `xtarimau` and `xtetsu`.
 
 ### Fixed

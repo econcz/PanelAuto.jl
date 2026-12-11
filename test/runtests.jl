@@ -6,7 +6,7 @@ using Logging
 using Test
 
 # reference results of R 4.5.3 with forecast 9.0.2 (auto.arima(), ets()) and
-# rpanelauto 1.2.0 on the R datasets and three firms of the Grunfeld data
+# rpanelauto 1.1.0 on the R datasets and three firms of the Grunfeld data
 
 const DATA = joinpath(@__DIR__, "data")
 series(s) = vec(readdlm(joinpath(DATA, s * ".csv"), ',', Float64;

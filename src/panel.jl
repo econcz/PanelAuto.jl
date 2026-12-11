@@ -1,5 +1,5 @@
 ################################################################################
-# panelauto() of the R package rpanelauto (1.2.0) and Stata's xtarimau /
+# panelauto() of the R package rpanelauto (1.1.0) and Stata's xtarimau /
 # xtetsu: an automatic estimator applied to every time series of a panel, one
 # table of the selected models, the dispersion of their orders or components,
 # and forecasts of all series

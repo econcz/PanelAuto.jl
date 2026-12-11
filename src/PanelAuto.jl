@@ -7,8 +7,8 @@ Automatic estimation on time series in multidimensional panels: the
 `arima()` likelihood and `optim()` minimizers, and a panel wrapper that
 applies them to every series of a panel.
 
-The Julia implementation of pypanelauto 1.0.0, corresponding to rpanelauto
-1.2.0 and Stata's arimaauto (option r), etsauto, xtarimau and xtetsu; see
+The Julia implementation of pypanelauto 1.1.0, corresponding to rpanelauto
+1.1.0 and Stata's arimaauto (option r), etsauto, xtarimau and xtetsu; see
 [`auto_arima`](@ref), [`ets`](@ref), [`arima`](@ref), [`panelauto`](@ref),
 [`as_data_frame`](@ref), [`panelauto_heterogeneity`](@ref) and
 [`panelauto_forecast`](@ref).
