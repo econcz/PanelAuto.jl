@@ -1,0 +1,9 @@
+[deps]
+Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
+PanelAuto = "3f1c9d2e-7b4a-4c8e-9a51-6d2e8f0b4c17"
+
+[sources]
+PanelAuto = {path = ".."}
+
+[compat]
+Documenter = "1"

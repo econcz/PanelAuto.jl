@@ -83,7 +83,7 @@ Grunfeld data (`test/data/grunfeld.csv` of the repository):
 
 ```julia
 using PanelAuto, DataFrames, DelimitedFiles
-M, _ = readdlm("test/data/grunfeld.csv", ','; header = true)
+M, _ = readdlm(joinpath(pkgdir(PanelAuto), "test", "data", "grunfeld.csv"), ','; header = true)
 d  = DataFrame(company = Int.(M[:, 1]), year = Int.(M[:, 2]),
                invest = Float64.(M[:, 3]), mvalue = Float64.(M[:, 4]))
 d3 = d[d.company .<= 3, :]
