@@ -48,7 +48,7 @@ f.mean, f.upper[:, 2]
 
 ```text
 ("ETS(M,Ad,M)", -679.5832, 1400.6384)
-([441.8018, 434.1186, 496.63], [475.7174, 475.3379, 551.6887])
+([441.7692, 434.0554, 496.523], [475.6823, 475.2616, 551.5492])
 ```
 
 `e[:models]` lists all estimated models; `model = "MAM"`, `damped = false`, `additive_only = true` or `ic = "bic"` restrict the model space or change the criterion.

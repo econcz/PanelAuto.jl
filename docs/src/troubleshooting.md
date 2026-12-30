@@ -31,5 +31,6 @@
 ## Limitations
 
 - Only the default tests of `auto.arima()` (KPSS, seasonal strength) are implemented; Box–Cox transformations and parallel search are not.
-- `ets`: missing values, too few observations (n ≤ #parameters + 4) and constant series throw an error; models with a multiplicative trend have point forecasts only.
-- `panelauto` estimates the panels sequentially (R's `parallel_panels` is not available; `progress = true` reports the groups) and measures time in the units of the time dimension.
+- `ets`: missing values, too few observations (n ≤ #parameters + 4) and constant series throw an error; models with a multiplicative trend, or with an additive error and a multiplicative season, have point forecasts only.
+- `ets` without a trend but with a season: the admissibility test of R's `ets()` compares a root that is exactly 1 with 1 + 10⁻¹⁰ but computes it to about 10⁻¹⁰ only, so that R rejects some admissible parameters near the lower bounds of α and γ by rounding. The port computes the roots more precisely, and its Nelder–Mead path can then end at another point. In a test of 138 seasonal series, the AICc differed in 12 (by less than 0.5%, in 10 of them in favor of the port), the forecasts by less than 0.2%, and one selected model.
+- `panelauto` estimates the panels sequentially (R's `parallel_panels` is not available; `progress = true` reports the groups) and measures time in the units of the time dimension; the time of a forecast is the last time plus multiples of the step, also with gaps (rpanelauto 1.1.0 counts from the first observation then).

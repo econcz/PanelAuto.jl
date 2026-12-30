@@ -1,6 +1,6 @@
 ################################################################################
 # The tests of differencing used by auto.arima() of the R package forecast
-# (9.0): ndiffs(test = "kpss") with urca::ur.kpss(type = "mu", use.lag =
+# (9.1.0): ndiffs(test = "kpss") with urca::ur.kpss(type = "mu", use.lag =
 # trunc(3 * sqrt(n) / 13)) and nsdiffs(test = "seas"), the seasonal strength
 # of an STL decomposition (mstl() = stl(s.window = 11), Cleveland et al.,
 # 1990) above 0.64

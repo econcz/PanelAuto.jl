@@ -64,7 +64,7 @@ select with CSS criteria and refit the best models by ML; by default *true* if n
 fitting method of all models: *"CSS-ML"*, *"ML"* or *"CSS"*; by default CSS-ML (CSS with the approximation).
 
 `truncate` : *Int* or *nothing*, default = *nothing*<br>
-use only the last `truncate` observations for the offset of the approximation.
+with the approximation, use only the last `truncate` observations, as R; the forecasts continue the truncated series (in models with a drift, `forecast()` in R counts the time from the full series).
 
 `xreg` : *Matrix* or *nothing*, default = *nothing*<br>
 regressors (n × k) of a regression with ARIMA errors; constant columns are ignored for the choice of the differences, and a rank-deficient matrix raises an error.

@@ -1,5 +1,5 @@
 ################################################################################
-# ets() of the R package forecast (9.0, R/ets.R, R/etsforecast.R and
+# ets() of the R package forecast (9.1.0, R/ets.R, R/etsforecast.R and
 # src/etscalc.c): the exponential smoothing state space models of Hyndman et
 # al. (2002, 2008), their initial states, Nelder-Mead estimation of the
 # likelihood, admissibility conditions, model selection and forecasts.
@@ -11,7 +11,7 @@ const _LT = ("N", "A", "M")
 
 function _fcast(l, b, s, m, trend, season, phi, h)
     f = zeros(h)
-    phistar = phi
+    phistar = phipow = phi
     for i in 0:h-1
         f[i + 1] = trend == 0 ? l : trend == 1 ? l + phistar * b :
                    b < 0 ? NaN : l * b^phistar
@@ -20,7 +20,8 @@ function _fcast(l, b, s, m, trend, season, phi, h)
         season == 1 && (f[i + 1] += s[j + 1])
         season == 2 && (f[i + 1] *= s[j + 1])
         if i < h - 1
-            phistar += abs(phi - 1) < 1e-10 ? 1.0 : phi^(i + 1)
+            phipow  *= phi
+            phistar += abs(phi - 1) < 1e-10 ? 1.0 : phipow
         end
     end
     f
@@ -193,8 +194,12 @@ function _admissible(alpha, beta, gamma, phi, m)
         bb < -(1 - phi) * (gamma / m + alpha) && return false
         P = vcat(phi * (1 - alpha - gamma), alpha + bb - alpha * phi + gamma - 1,
                  fill(alpha + bb - alpha * phi, m - 2), alpha + bb - phi, 1.0)
-        rts = _polyroot(P)
-        (!isempty(rts) && maximum(abs.(rts)) > 1 + 1e-10) && return false
+        rts = try
+            _polyroot(P)
+        catch
+            return false
+        end
+        (!isempty(rts) && !(maximum(abs.(rts)) <= 1 + 1e-10)) && return false
     end
     true
 end
@@ -296,7 +301,7 @@ function _model(y, err, trend, season, damped, lower, upper, bounds, freq,
     EtsFit(Dict{Symbol, Any}(:method => method,
         :components => (_LE[err], _LT[trend + 1], _LT[season + 1], damped),
         :error => err, :trend => trend, :season => season, :damped => damped,
-        :m => m, :par => par, :alpha => alpha, :beta => beta, :gamma => gamma,
+        :m => freq, :par => par, :alpha => alpha, :beta => beta, :gamma => gamma,
         :phi => phi, :initstate => init, :states => states, :lik => lik,
         :loglik => -0.5 * lik, :aic => aic, :bic => lik + log(ny) * npar,
         :aicc => aic + 2npar * (npar + 1) / (ny - npar - 1),
@@ -415,7 +420,7 @@ function _class1(h, last, trend, season, damped, m, sigma2, alpha, beta,
     end
     G = zeros(p); G[1] = alpha
     trend == 1 && (G[2] = beta)
-    season == 1 && (G[3] = gamma)        # as R's class1(): the third state
+    season == 1 && (G[p - m + 1] = gamma)       # the first seasonal state
     mu = zeros(h); cj = zeros(max(h - 1, 1))
     Fj = Matrix{Float64}(I, p, p)
     for i in 1:h-1
@@ -441,13 +446,12 @@ end
 
 function _class3(h, last, trend, damped, m, sigma2, alpha, beta, gamma, phi)
     p  = length(last)
-    H1 = ones(1, 1 + (trend > 0))
     H2 = reshape(vcat(zeros(m - 1), 1.0), 1, :)
     if trend == 0
-        F1 = fill(1.0, 1, 1); G1 = fill(alpha, 1, 1)
+        H1 = fill(1.0, 1, 1); F1 = fill(1.0, 1, 1); G1 = fill(alpha, 1, 1)
     else
-        F1 = [1.0 1.0; 0.0 (damped ? phi : 1.0)]
-        G1 = [alpha alpha; beta beta]
+        ph = damped ? phi : 1.0
+        H1 = [1.0 ph]; F1 = [1.0 ph; 0.0 ph]; G1 = [alpha, beta] * H1
     end
     F2 = zeros(m, m); F2[1, m] = 1.0
     F2[2:m, 1:m-1] = Matrix{Float64}(I, m - 1, m - 1)
@@ -472,19 +476,22 @@ end
     forecast_ets(fit, h = 10; level = [80, 95])
 
 forecast.ets(): point forecasts and analytical prediction intervals of the
-model classes 1-3 (Hyndman et al., 2008); a multiplicative trend has point
-forecasts only. Returns `(mean, var, lower, upper, level)`.
+model classes 1-3 (Hyndman et al., 2008); a multiplicative trend and an
+additive error with a multiplicative season have point forecasts only. Returns
+`(mean, var, lower, upper, level)`.
 """
 function forecast_ets(fit::EtsFit, h::Int = 10; level = [80, 95])
     last = fit[:states][end, :]
-    trend, season, err, damped, m = fit[:trend], fit[:season], fit[:error],
-                                    fit[:damped], fit[:m]
+    trend, season, err, damped = fit[:trend], fit[:season], fit[:error],
+                                 fit[:damped]
+    m     = season > 0 ? fit[:m] : 1
     phi   = damped ? fit[:phi] : 1.0
     beta  = fit[:beta] === nothing ? 0.0 : fit[:beta]
     gamma = fit[:gamma] === nothing ? 0.0 : fit[:gamma]
-    if trend == 2
-        s = season > 0 ? last[3:end] : Float64[]
-        mean_, var = _fcast(last[1], last[2], s, m, trend, season, phi, h), fill(NaN, h)
+    if trend == 2 || (err == 1 && season == 2)
+        s = season > 0 ? last[2+(trend > 0):end] : Float64[]
+        mean_ = _fcast(last[1], trend > 0 ? last[2] : 0.0, s, m, trend, season, phi, h)
+        var   = fill(NaN, h)
     elseif err == 1
         mean_, var, _ = _class1(h, last, trend, season, damped, m, fit[:sigma2],
                                 fit[:alpha], beta, gamma, phi)

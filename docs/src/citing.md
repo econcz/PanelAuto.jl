@@ -1,6 +1,6 @@
 # Citing
 
-Bolotov, I. (2026). *PanelAuto.jl: Automatic ARIMA and Exponential Smoothing Estimation in Time Series and Multidimensional Panels*. Julia package version 1.1.0. <https://github.com/econcz/PanelAuto.jl>
+Bolotov, I. (2026). *PanelAuto.jl: Automatic ARIMA and Exponential Smoothing Estimation in Time Series and Multidimensional Panels*. Julia package version 1.2.0. <https://github.com/econcz/PanelAuto.jl>
 
 ## Acknowledgments
 

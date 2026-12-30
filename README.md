@@ -6,6 +6,8 @@
 
 **PanelAuto.jl** selects ARIMA or exponential smoothing models for a single time series or for each series in a panel. Use `auto_arima` or `ets` for one series and `panelauto` to fit a whole panel and forecast by group.
 
+**Version of the R package forecast.** Version 1.2.0 corresponds to `auto.arima()` and `ets()` of forecast 9.1.0 (CRAN, December 10, 2026); version 1.1.0 corresponded to forecast 9.0.x.
+
 ## Installation
 
 In Julia 1.10 or later:

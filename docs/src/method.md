@@ -56,7 +56,7 @@ With `approximation = true` (default for n > 150 or m > 12), the search uses the
 
 | Step | Models |
 |---|---|
-| start | ARIMA(2,d,2)(1,D,1), (0,d,0)(0,D,0), (1,d,0)(1,D,0), (0,d,1)(0,D,1) with the constant of d + D, and (0,d,0)(0,D,0) without it (for n < 10: at most order 1, no seasonal terms) |
+| start | ARIMA(2,d,2)(1,D,1), (0,d,0)(0,D,0), (1,d,0)(1,D,0), (0,d,1)(0,D,1) with the constant of d + D, and (0,d,0)(0,D,0) without it; if the last one is the best, the search goes on without the constant (for n < 10: at most order 1, no seasonal terms) |
 | neighbors, in this order | P − 1, Q − 1, P + 1, Q + 1, (P − 1, Q − 1), (P − 1, Q + 1), (P + 1, Q − 1), (P + 1, Q + 1), p − 1, q − 1, p + 1, q + 1, (p − 1, q − 1), (p − 1, q + 1), (p + 1, q − 1), (p + 1, q + 1) |
 | move | to the first neighbor that improves the criterion; then start again from it |
 | constant | if no neighbor improves, the model with the constant switched (if allowed) |

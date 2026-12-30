@@ -1,5 +1,5 @@
 ################################################################################
-# auto.arima() of the R package forecast (9.0, R/newarima2.R and R/arima.R):
+# auto.arima() of the R package forecast (9.1.0, R/newarima2.R and R/arima.R):
 # the Hyndman-Khandakar (2008) algorithm with its default arguments
 ################################################################################
 
@@ -174,17 +174,17 @@ function auto_arima(y::AbstractVector; m::Integer = 1, d = nothing,
     ic in ("aicc", "aic", "bic") ||
         throw(PanelAutoError("ic must be \"aicc\", \"aic\" or \"bic\""))
     x      = Float64.(collect(y))
-    orig_x = copy(x)
     miss   = isnan.(x)
     all(miss) && throw(PanelAutoError("All data are missing"))
     first  = findfirst(!, miss); last = findlast(!, miss)
     serieslength = count(!, miss[first:last])
-    x = x[first:end]
     if xreg !== nothing
-        xreg = reshape(Float64.(collect(xreg)), length(orig_x), :)[first:end, :]
+        xreg = reshape(Float64.(collect(xreg)), length(x), :)[first:end, :]
         xreg_names === nothing && (xreg_names = size(xreg, 2) == 1 ? ["xreg"] :
                                    ["xreg$i" for i in 1:size(xreg, 2)])
     end
+    x      = x[first:end]
+    orig_x = copy(x)                   # without the leading missing values
     approximation === nothing && (approximation = length(x) > 150 || m > 12)
     freq = m < 1 ? 1 : round(Int, m)              # R's frequency(x)
     if is_constant(x)
@@ -289,14 +289,16 @@ function auto_arima(y::AbstractVector; m::Integer = 1, d = nothing,
     # constant offset of the AIC of CSS fits (white noise model)
     offset = 0.0
     if approximation
-        xo = (truncate !== nothing && length(x) > truncate) ?
-             x[end-truncate+1:end] : x
+        # as R: all models are then fitted to the truncated series
+        if truncate !== nothing && length(x) > truncate
+            x = x[end-truncate+1:end]
+            xreg === nothing || (xreg = xreg[end-truncate+1:end, :])
+        end
         try
-            f0 = arima(xo; order = (0, d, 0),
+            f0 = arima(x; order = (0, d, 0),
                        seasonal = D > 0 ? (0, D, 0) : (0, 0, 0),
                        period = D > 0 ? m : 1,
-                       xreg = xreg === nothing ? nothing : xreg[end-length(xo)+1:end, :],
-                       xreg_names = xreg_names)
+                       xreg = xreg, xreg_names = xreg_names)
             offset = -2 * f0[:loglik] - serieslength * log(f0[:sigma2])
         catch
             offset = 0.0
@@ -360,10 +362,11 @@ function auto_arima(y::AbstractVector; m::Integer = 1, d = nothing,
     if constant
         fit = fitm(0, 0, 0, 0, false)
         push!(results, (0, d, 0, 0, D, 0, false, fit[:ic]))
-        # as R: the search keeps `constant`, the best fit has none
+        # as R since forecast 9.1.0: the search goes on without a constant
         if fit[:ic] < bestfit[:ic]
             bestfit = fit
             p = q = P = Q = 0
+            constant = false
         end
         k += 1
     end

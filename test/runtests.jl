@@ -5,7 +5,7 @@ import Dates
 using Logging
 using Test
 
-# reference results of R 4.5.3 with forecast 9.0.2 (auto.arima(), ets()) and
+# reference results of R 4.5.3 with forecast 9.1.0 (auto.arima(), ets()) and
 # rpanelauto 1.1.0 on the R datasets and three firms of the Grunfeld data
 
 const DATA = joinpath(@__DIR__, "data")
@@ -44,8 +44,8 @@ end
     @test isapprox(fit[:loglik], -504.92394; atol = 1e-4)
     @test isapprox(fit[:coef], [0.5960, 0.2143, -0.9819]; atol = 1e-4)
     fc = forecast_ets(ets(series("air"); m = 12), 3)
-    @test isapprox(fc.mean[3], 496.63004678; rtol = 1e-6)
-    @test isapprox(fc.upper[3, 2], 551.68873897; rtol = 1e-6)
+    @test isapprox(fc.mean[3], 496.52295252; rtol = 1e-6)
+    @test isapprox(fc.upper[3, 2], 551.54920344; rtol = 1e-6)
 end
 
 @testset "panel as rpanelauto" begin
@@ -97,7 +97,54 @@ end
     @test_throws PanelAutoError auto_arima(series("air"); m = 12, ic = "hq")
 end
 
-@testset "edge cases as R (forecast 9.0.2)" begin
+@testset "changes of forecast 9.1.0" begin
+    # the search goes on without a constant after the null model without one
+    f = auto_arima(series("lake"))
+    @test arima_string(f) == "ARIMA(2,1,1)"
+    @test isapprox(f[:aicc], 213.50605182; rtol = 1e-7)
+    @test isapprox(forecast_arima(f, 2).mean, [579.59855374, 579.22705085]; rtol = 1e-6)
+    # leading missing values: the drift is aligned with the fitted series
+    y = vcat(fill(NaN, 3), [21.5, 23.1, 24.2, 24.9, 27.3, 28.1, 30.6, 31.2, 33.4,
+             34.1, 35.9, 38.2, 38.8, 40.9, 42.0, 44.4, 45.1])
+    f = auto_arima(y)
+    @test isapprox(forecast_arima(f, 3).mean, [47.20084271, 48.22984970, 50.07895719];
+                   rtol = 1e-5)
+    @test length(f[:x]) == 17
+    # a constant series with leading missing values
+    f = auto_arima(vcat(fill(NaN, 2), fill(5.0, 20)))
+    @test forecast_arima(f, 2).mean == [5.0, 5.0]
+    # the intervals of ETS(M,N,A) more than one season ahead
+    fc = forecast_ets(ets(series("jj"); m = 4, model = "MNA"), 5)
+    @test isapprox(fc.lower[:, 2], [5.83202663, 5.29518864, 5.79508821,
+                                    4.16279843, 2.28005411]; rtol = 1e-4)
+    # a damped multiplicative trend
+    fc = forecast_ets(ets(series("austres"); model = "MMN", damped = true), 4)
+    @test isapprox(fc.mean, [17702.72203982, 17743.21165103, 17782.98131653,
+                             17822.04207076]; rtol = 1e-6)
+end
+
+@testset "ets: short series and point forecasts" begin
+    f = ets([17.2, 18.9, 16.4, 19.3, 17.8, 18.1, 17.4])
+    @test f[:method] == "ETS(A,N,N)" && isapprox(f[:aicc], 26.53634657; rtol = 1e-7)
+    # ets(UKgas, "ANM" and "AAM", damped = FALSE, restrict = FALSE): forecast(PI = FALSE)
+    for (model, mean) in (("ANM", [1217.878569, 629.251540, 344.329380, 783.658857, 1217.878569]), ("AAM", [1249.135765, 650.798717, 361.796215, 856.441161, 1342.569539]))
+        f = ets(series("ukgas"); m = 4, model = model, damped = false, restrict = false)
+        c = forecast_ets(f, 5)
+        @test isapprox(c.mean, mean; rtol = 1e-6) && all(isnan, c.lower)
+    end
+    # the period is reported without a season, too
+    @test ets(series("ukgas"); m = 4, model = "MAN")[:m] == 4
+end
+
+@testset "truncate fits the last observations" begin
+    # auto.arima(lynx, approximation = TRUE, truncate = 60)
+    f = auto_arima(series("lynx"); approximation = true, truncate = 60)
+    @test arima_string(f) == "ARIMA(2,0,2) with non-zero mean"
+    @test isapprox(f[:aicc], 997.28153291; rtol = 1e-6)
+    @test length(f[:residuals]) == 60 && length(f[:x]) == 114
+end
+
+@testset "edge cases as R (forecast 9.1.0)" begin
     # a negative Kalman gain gives NaN (as C's log), not an infinite score
     f = auto_arima(series("ldeaths"); m = 12, approximation = true)
     @test arima_string(f) == "ARIMA(3,0,0)(2,1,0)[12] with drift"
@@ -108,7 +155,7 @@ end
 end
 
 
-@testset "constant and short series as R (forecast 9.0.2)" begin
+@testset "constant and short series as R (forecast 9.1.0)" begin
     # a constant series, a constant difference and one observation are
     # perfect fits: loglik Inf, AIC, AICc and BIC -Inf, with drift where R
     # has it; NaN makes a series non-constant, as is.constant() in R
@@ -136,7 +183,7 @@ SE = [160.1, 129.7, 84.8, 120.1, 160.1, 124.9, 84.8, 116.9, 169.7, 140.9,
       89.7, 123.3, 187.5, 144.1, 92.9, 120.1, 176.1, 147.3, 94.4, 132.9]
 
 @testset "missing values in the seasonal tests as R" begin
-    # na.interp() and the robust STL of R (forecast 9.0.2)
+    # na.interp() and the robust STL of R (forecast 9.1.0)
     x = copy(SE); x[[1, 20]] .= NaN
     @test isapprox(PanelAuto.na_interp(x, 4)[[1, 20]],
                    [160.817981583907, 124.820463831156]; atol = 1e-9)
