@@ -140,7 +140,7 @@ forecast_ets(fit, h = 10; level = [80, 95]) -> NamedTuple
 ## Exponential Smoothing: `ets`
 
 ```julia
-ets(y; m = 1, model = "ZZZ", damped = nothing, additive_only = false,
+ets(y; m = 1, model = nothing, damped = nothing, additive_only = false,
     allow_multiplicative_trend = false, restrict = true, ic = "aicc",
     bounds = "both", lower = [1e-4, 1e-4, 1e-4, 0.8],
     upper = [0.9999, 0.9999, 0.9999, 0.98], nmse = 3) -> EtsFit
@@ -150,12 +150,12 @@ Finds the best exponential smoothing state space model, as `ets()` of the R pack
 
 **Parameters:**
 `y` : *AbstractVector*<br>
-the time series, without missing values.
+the time series; missing values as `NaN`.
 
 `m` : *Int*, default = *1*<br>
 the seasonal period; seasonal models need 2 ≤ m ≤ 24 and n > m.
 
-`model` : *String*, default = *"ZZZ"*<br>
+`model` : *String* or *nothing*, default = *nothing* (*"ZZZ"*, but simple exponential smoothing for a constant series)<br>
 three letters of the error (A, M, Z), the trend (N, A, M, Z) and the season (N, A, M, Z); Z lets the function choose.
 
 `damped` : *Bool* or *nothing*, default = *nothing*<br>

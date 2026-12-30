@@ -19,6 +19,12 @@ grunfeld() = begin
               invest = Float64.(M[:, 3]))
 end
 
+# auto.arima() and ets() of forecast 9.1.0, six steps, 95% intervals
+const INC = readdlm(joinpath(DATA, "incomplete.csv"), ',', String;
+                    skipstart = 1)
+nums(s) = [v == "NA" ? NaN : parse(Float64, v) for v in split(s)]
+same(a, b) = isnan(b) ? !isfinite(a) : isapprox(a, b; rtol = 2e-5)
+
 @testset "PanelAuto.jl" begin
 
 @testset "auto_arima as R ($(REF[i, 1]))" for i in 1:size(REF, 1)
@@ -242,6 +248,43 @@ end
     z = zeros(16); z[7] = NaN
     @test isnan(seasonal_strength(z, 4))
     @test nsdiffs(z, 4) == 0
+end
+
+@testset "incomplete series as R ($(INC[i, 2]))" for i in 1:size(INC, 1)
+    y, x = nums(INC[i, 11]), nums(INC[i, 12])
+    m    = parse(Int, INC[i, 3])
+    if INC[i, 1] == "ets"
+        mod = INC[i, 4] == "" ? nothing : String(INC[i, 4])
+        fit = quiet(() -> ets(y; m = m, model = mod))
+        fc  = forecast_ets(fit, 6; level = [95])
+        @test fit[:method] == INC[i, 5]
+    else
+        xk  = isempty(x) ? (;) : (; xreg = x[1:length(y)])
+        xf  = isempty(x) ? (;) : (; xreg = x[length(y)+1:end])
+        fit = quiet(() -> auto_arima(y; m = m, xk...))
+        fc  = forecast_arima(fit, 6; level = [95], xf...)
+        @test join(fit[:arma][[1, 6, 2, 3, 7, 4]], ",") == INC[i, 5]
+    end
+    r = [nums(INC[i, k])[1] for k in 6:10]
+    @test isnan(r[1]) ? !isfinite(fit[:aicc]) :
+          isapprox(fit[:aicc], r[1]; rtol = 1e-6)
+    @test same(fc.mean[1],  r[2]) && same(fc.mean[6],  r[3])
+    @test same(fc.upper[1], r[4]) && same(fc.upper[6], r[5])
+end
+
+@testset "exact series" begin
+    # variances of 0 must not become negative by rounding
+    y = [50 + 10 * sin(2pi * t / 4) for t in 1:32]
+    y[[7, 15]] .= NaN
+    fc = forecast_ets(ets(y; m = 4, model = "MNA"), 8; level = [95])
+    @test all(isfinite, fc.lower) && all(isfinite, fc.upper)
+    # as R's mean(): the residuals of a constant series are exactly 0
+    fit = auto_arima(fill(1e-6, 30); m = 1)
+    @test fit[:sigma2] == 0 && fit[:aicc] == -Inf
+    # the offset of the approximation is NaN: auto.arima() stops, too
+    y = repeat([1.0, 4.0, 2.0, 8.0], 60)
+    y[[9, 20]] .= NaN
+    @test_throws PanelAuto.PanelAutoError auto_arima(y; m = 4)
 end
 
 end

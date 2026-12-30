@@ -290,6 +290,242 @@ function optimhess(par::AbstractVector, fn;
     ans
 end
 
+# the safeguarded step of More and Thuente (1994)
+function _dcstep(stx, fx, dx, sty, fy, dy, stp, fp, dp, brackt, lo, hi)
+    sgnd = dp * copysign(1.0, dx)
+    function cubic(fa, da, xa; clip = false)
+        th = 3 * (fa - fp) / (stp - xa) + da + dp
+        s  = max(abs(th), abs(da), abs(dp))
+        g2 = (th / s)^2 - (da / s) * (dp / s)
+        th, s * sqrt(clip ? max(0.0, g2) : g2)
+    end
+    if fp > fx
+        th, g = cubic(fx, dx, stx)
+        stp < stx && (g = -g)
+        r    = (g - dx + th) / (g - dx + g + dp)
+        stpc = stx + r * (stp - stx)
+        stpq = stx + dx / ((fx - fp) / (stp - stx) + dx) / 2 * (stp - stx)
+        stpf = abs(stpc - stx) < abs(stpq - stx) ? stpc : stpc + (stpq - stpc) / 2
+        brackt = true
+    elseif sgnd < 0
+        th, g = cubic(fx, dx, stx)
+        stp > stx && (g = -g)
+        r    = (g - dp + th) / (g - dp + g + dx)
+        stpc = stp + r * (stx - stp)
+        stpq = stp + dp / (dp - dx) * (stx - stp)
+        stpf = abs(stpc - stp) > abs(stpq - stp) ? stpc : stpq
+        brackt = true
+    elseif abs(dp) < abs(dx)
+        th, g = cubic(fx, dx, stx; clip = true)
+        stp > stx && (g = -g)
+        r    = (g - dp + th) / (g + (dx - dp) + g)
+        stpc = r < 0 && g != 0 ? stp + r * (stx - stp) : stp > stx ? hi : lo
+        stpq = stp + dp / (dp - dx) * (stx - stp)
+        if brackt
+            stpf = abs(stpc - stp) < abs(stpq - stp) ? stpc : stpq
+            lim  = stp + 0.66 * (sty - stp)
+            stpf = stp > stx ? min(lim, stpf) : max(lim, stpf)
+        else
+            stpf = abs(stpc - stp) > abs(stpq - stp) ? stpc : stpq
+            stpf = max(lo, min(hi, stpf))
+        end
+    elseif brackt
+        th, g = cubic(fy, dy, sty)
+        stp > sty && (g = -g)
+        r    = (g - dp + th) / (g - dp + g + dy)
+        stpf = stp + r * (sty - stp)
+    else
+        stpf = stp > stx ? hi : lo
+    end
+    if fp > fx
+        sty, fy, dy = stp, fp, dp
+    else
+        sgnd < 0 && ((sty, fy, dy) = (stx, fx, dx))
+        stx, fx, dx = stp, fp, dp
+    end
+    stx, fx, dx, sty, fy, dy, stpf, brackt
+end
+
+"""
+    lbfgsb(b, fn, lower, upper; maxit = 100, factr = 1e7, ndeps = 1e-3)
+
+`optim(method = "L-BFGS-B")` of R with finite bounds and numerical derivatives,
+for a few parameters: the algorithm of Byrd, Lu, Nocedal and Zhu (1995, version
+of 1996) with the matrix B in dense form, the generalized Cauchy point, the
+subspace minimization and the line search of More and Thuente (1994). Returns
+the parameters, the value and the code of convergence (0; 1: `maxit` reached;
+52: abnormal end).
+"""
+function lbfgsb(b0::AbstractVector, fn, lower::AbstractVector, upper::AbstractVector;
+                maxit::Int = 100, factr::Real = 1e7, ndeps::Real = 1e-3)
+    x = clamp.(Float64.(b0), lower, upper)
+    n = length(x)
+    ε = eps(Float64)
+    function value(p)
+        f = Float64(fn(copy(p)))
+        isfinite(f) || throw(PanelAutoError("L-BFGS-B needs finite values of 'fn'"))
+        f
+    end
+    function grad(p)
+        g = zeros(n)
+        for i in 1:n
+            q = copy(p); up = dn = Float64(ndeps)
+            q[i] = p[i] + ndeps
+            q[i] > upper[i] && (q[i] = upper[i]; up = q[i] - p[i])
+            v1   = Float64(fn(copy(q)))
+            q[i] = p[i] - ndeps
+            q[i] < lower[i] && (q[i] = lower[i]; dn = p[i] - q[i])
+            v2   = Float64(fn(copy(q)))
+            g[i] = (v1 - v2) / (up + dn)
+            isfinite(g[i]) || throw(PanelAutoError("non-finite finite-difference value"))
+        end
+        g
+    end
+    pgnorm(p, g) = maximum(abs(g[i] < 0 ? max(p[i] - upper[i], g[i]) :
+                                          min(p[i] - lower[i], g[i])) for i in 1:n)
+    # B from theta I and the last (at most five) pairs (s, y)
+    function bmat(pairs)
+        isempty(pairs) && return Matrix{Float64}(I, n, n)
+        s, v = pairs[end]
+        B    = Matrix{Float64}(I, n, n) .* (dot(v, v) / dot(s, v))
+        for (s, v) in pairs
+            Bs = B * s
+            B  = B .- Bs * Bs' ./ dot(s, Bs) .+ v * v' ./ dot(s, v)
+        end
+        B
+    end
+    f = value(x); g = grad(x)
+    pgnorm(x, g) <= 0 && return x, f, 0
+    pairs, it = Tuple{Vector{Float64}, Vector{Float64}}[], 0
+    while true
+        # the generalized Cauchy point
+        B    = bmat(pairs)
+        d    = -g
+        d[((x .<= lower) .& (d .<= 0)) .| ((x .>= upper) .& (d .>= 0))] .= 0.0
+        free = d .!= 0
+        z    = copy(x)
+        brk  = sort([((d[i] > 0 ? upper[i] - x[i] : lower[i] - x[i]) / d[i], i)
+                     for i in 1:n if d[i] != 0])
+        f1   = -dot(d, d)
+        f2   = dot(d, B * d)
+        f2o  = f2
+        told = 0.0
+        done = isempty(brk)
+        dtm  = done ? 0.0 : -f1 / f2
+        for (k, (tj, i)) in enumerate(brk)
+            dt = tj - told
+            dtm < dt && break
+            z       = z .+ dt .* d
+            z[i]    = d[i] > 0 ? upper[i] : lower[i]
+            d[i]    = 0.0
+            free[i] = false
+            told    = tj
+            k == length(brk) && (done = true; break)
+            f1  = dot(g, d) + dot(z .- x, B * d)
+            f2  = max(ε * f2o, dot(d, B * d))
+            dtm = -f1 / f2
+        end
+        done || (z = z .+ max(dtm, 0.0) .* d)
+        # a variable with a zero gradient stays free
+        free .|= (g .== 0) .& (x .> lower) .& (x .< upper)
+        # the subspace minimization, cut at the first bound
+        if any(free) && !isempty(pairs)
+            idx = findall(free)
+            C   = cholesky(Symmetric(B[idx, idx]); check = false)
+            issuccess(C) || (empty!(pairs); continue)
+            dz  = B[idx, idx] \ -(g .+ B * (z .- x))[idx]
+            a, ibd = 1.0, 0
+            for (j, i) in enumerate(idx)
+                dz[j] == 0 && continue
+                room = (dz[j] < 0 ? lower[i] : upper[i]) - z[i]
+                t    = room == 0 ? 0.0 : abs(dz[j] * a) > abs(room) ? room / dz[j] : a
+                t < a && ((a, ibd) = (t, j))
+            end
+            for (j, i) in enumerate(idx)
+                z[i] = j == ibd ? (dz[j] > 0 ? upper[i] : lower[i]) : z[i] + a * dz[j]
+            end
+        end
+        # the line search
+        d    = z .- x
+        smax = 1.0
+        if it > 0
+            smax = 1e10
+            for i in 1:n
+                d[i] == 0 && continue
+                room = (d[i] < 0 ? lower[i] : upper[i]) - x[i]
+                if room == 0
+                    smax = 0.0
+                elseif abs(d[i] * smax) > abs(room)
+                    smax = room / d[i]
+                end
+            end
+        end
+        x0, g0, f0 = copy(x), copy(g), f
+        gd0 = dot(g, d)
+        gd  = gd0
+        stp = 1.0
+        ok  = gd0 < 0 && stp <= smax
+        if ok
+            brackt, stage = false, 1
+            gtest  = 1e-3 * gd0
+            width  = smax
+            width1 = 2 * width
+            stx = sty = 0.0
+            fx = fy = f0
+            gx = gy = gd0
+            smin, stop = 0.0, stp + 4 * stp
+            nfun = 0
+            while true
+                nfun += 1
+                nfun - 1 >= 20 && (ok = false; break)
+                x  = stp == 1 ? copy(z) : stp .* d .+ x0
+                f  = value(x)
+                g  = grad(x)
+                gd = dot(g, d)
+                ftest = f0 + stp * gtest
+                stage == 1 && f <= ftest && gd >= 0 && (stage = 2)
+                ((brackt && (stp <= smin || stp >= stop)) ||
+                 (brackt && stop - smin <= 0.1 * stop) ||
+                 (stp == smax && f <= ftest && gd <= gtest) ||
+                 (stp == 0 && (f > ftest || gd >= gtest)) ||
+                 (f <= ftest && abs(gd) <= 0.9 * -gd0)) && break
+                sh = stage == 1 && f <= fx && f > ftest ? gtest : 0.0
+                stx, fx, gx, sty, fy, gy, stp, brackt =
+                    _dcstep(stx, fx - stx * sh, gx - sh, sty, fy - sty * sh, gy - sh,
+                            stp, f - stp * sh, gd - sh, brackt, smin, stop)
+                fx, gx = fx + stx * sh, gx + sh
+                fy, gy = fy + sty * sh, gy + sh
+                if brackt
+                    abs(sty - stx) >= 0.66 * width1 && (stp = stx + 0.5 * (sty - stx))
+                    width1 = width
+                    width  = abs(sty - stx)
+                    smin, stop = min(stx, sty), max(stx, sty)
+                else
+                    smin = stp + 1.1 * (stp - stx)
+                    stop = stp + 4 * (stp - stx)
+                end
+                stp = min(max(stp, 0.0), smax)
+                brackt && (stp <= smin || stp >= stop || stop - smin <= 0.1 * stop) &&
+                    (stp = stx)
+            end
+        end
+        if !ok
+            x, g, f = x0, g0, f0
+            isempty(pairs) && return x, f, 52
+            empty!(pairs)
+            continue
+        end
+        it += 1
+        it > maxit && return x, f, 1
+        (pgnorm(x, g) <= 0 || f0 - f <= factr * ε * max(abs(f0), abs(f), 1.0)) &&
+            return x, f, 0
+        if (gd - gd0) * stp > ε * -gd0 * stp
+            push!(pairs, (stp .* d, g .- g0))
+            length(pairs) > 5 && popfirst!(pairs)
+        end
+    end
+end
+
 """
     optim(par, fn; method = "BFGS", hessian = false, maxit = nothing,
           parscale = nothing, ndeps = nothing, reltol = √eps, abstol = -Inf)

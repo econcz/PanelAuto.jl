@@ -50,7 +50,7 @@ function _etscalc(y, m, x0, err, trend, season, alpha, beta, gamma, phi, nmse)
         for j in 1:nmse
             if i + j - 1 <= n
                 denom[j] += 1
-                tmp       = y[i + j - 1] - f[j]
+                tmp       = isnan(y[i + j - 1]) ? 0.0 : y[i + j - 1] - f[j]
                 amse[j]   = (amse[j] * (denom[j] - 1) + tmp * tmp) / denom[j]
             end
         end
@@ -63,7 +63,8 @@ function _etscalc(y, m, x0, err, trend, season, alpha, beta, gamma, phi, nmse)
         else
             phib = oldb^phi; q = oldl * phib
         end
-        pp = season == 0 ? y[i] : season == 1 ? y[i] - olds[m] :
+        miss = isnan(y[i])
+        pp = miss ? q : season == 0 ? y[i] : season == 1 ? y[i] - olds[m] :
              (abs(olds[m]) < 1e-10 ? 1e10 : y[i] / olds[m])
         l = q + alpha * (pp - q)
         if trend > 0
@@ -71,12 +72,13 @@ function _etscalc(y, m, x0, err, trend, season, alpha, beta, gamma, phi, nmse)
             b = phib + (beta / alpha) * (r - phib)
         end
         if season > 0
-            t = season == 1 ? y[i] - q : (abs(q) < 1e-10 ? 1e10 : y[i] / q)
+            t = miss ? olds[m] : season == 1 ? y[i] - q :
+                (abs(q) < 1e-10 ? 1e10 : y[i] / q)
             s[1] = olds[m] + gamma * (t - olds[m])
             for j in 2:m; s[j] = olds[j - 1]; end
         end
         states[i + 1, :] .= vcat(l, trend > 0 ? [b] : Float64[], s)
-        lik  += e[i] * e[i]
+        miss || (lik += e[i] * e[i])
         lik2 += log(abs(f[1]))
     end
     lik = n * log(lik)
@@ -104,6 +106,7 @@ end
 function _initstate(y, trend, season, m)
     n = length(y)
     if season > 0
+        y = na_interp(y, m)
         n < 4 && throw(PanelAutoError("not enough data for a seasonal model"))
         if n < 3m
             t = collect(1.0:n)
@@ -126,10 +129,16 @@ function _initstate(y, trend, season, m)
         m = 1; seas = Float64[]; ysa = y
     end
     maxn = min(max(10, 2m), length(ysa))
-    trend == 0 && return vcat(mean(ysa[1:maxn]), seas)
-    t = collect(1.0:maxn)
-    X = hcat(ones(maxn), t)
-    c = (X' * X) \ (X' * ysa[1:maxn])
+    # a window with enough observations after leading missing values
+    have = findall(!isnan, ysa)
+    need = trend == 0 ? 1 : 2
+    length(have) < need &&
+        throw(PanelAutoError("not enough non-missing observations"; code = 2001))
+    have = filter(<=(max(maxn, have[need])), have)
+    y0   = ysa[have]
+    trend == 0 && return vcat(mean(y0), seas)
+    X = hcat(ones(length(have)), Float64.(have))
+    c = (X' * X) \ (X' * y0)
     a, sl = c[1], c[2]
     if trend == 1
         l0, b0 = a, sl
@@ -143,7 +152,7 @@ function _initstate(y, trend, season, m)
         l0 = l0 / b0
         abs(b0) > 1e10 && (b0 = sign(b0) * 1e10)
         if l0 < 1e-8 || b0 < 1e-8
-            l0 = max(ysa[1], 0.001); b0 = max(ysa[2] / ysa[1], 0.001)
+            l0 = max(y0[1], 0.001); b0 = max(y0[2] / y0[1], 0.001)
         end
     end
     vcat(l0, b0, seas)
@@ -275,7 +284,11 @@ function _model(y, err, trend, season, damped, lower, upper, bounds, freq,
     m      = season > 0 ? freq : 1
     ny     = length(y)
     par    = _initparam(trend, season, damped, lower, upper, m, bounds)
-    init   = _initstate(y, trend, season, m)
+    init   = try
+        _initstate(y, trend, season, m)
+    catch
+        return nothing
+    end
     nstate = length(init)
     par    = vcat(par, init)
     np_    = length(par)
@@ -306,12 +319,125 @@ function _model(y, err, trend, season, damped, lower, upper, bounds, freq,
         :loglik => -0.5 * lik, :aic => aic, :bic => lik + log(ny) * npar,
         :aicc => aic + 2npar * (npar + 1) / (ny - npar - 1),
         :mse => amse[1], :amse => mean(amse),
-        :sigma2 => sum(abs2, e) / (ny - np_), :residuals => e,
+        :sigma2 => sum(abs2, filter(!isnan, e)) / (ny - np_), :residuals => e,
         :fitted => fits, :nobs => ny, :k => npar))
 end
 
+# zzhw(): the Holt-Winters recursions with the starting values l0, b0, s0
+function _zzhw(x, alpha, beta, gamma, seasonal, m, expo, l0, b0, s0)
+    n = length(x)
+    level, trend = zeros(n + 1), zeros(n + 1)
+    season, fits = zeros(n + max(m, 1)), zeros(n)
+    level[1], trend[1] = l0, b0
+    season[1:m] .= s0
+    for i in 1:n
+        l, b, s = level[i], trend[i], season[i]
+        isnan(s) && (s = seasonal == 1 ? 0.0 : 1.0)
+        q = expo ? l * b : l + b
+        if seasonal == 1
+            fits[i] = q + s
+            la = sa = x[i] - fits[i]
+        else
+            fits[i] = q * s
+            la = x[i] / s - q
+            sa = x[i] / q - s
+        end
+        isnan(x[i]) && (la = sa = 0.0)
+        level[i+1]  = q + alpha * la
+        trend[i+1]  = beta * (expo ? level[i+1] / l : level[i+1] - l) + (1 - beta) * b
+        season[i+m] = gamma == 0 ? s : s + gamma * sa
+    end
+    res = x .- fits
+    sum(abs2, filter(!isnan, res); init = 0.0), fits, res, level, trend, season
+end
+
+# HoltWintersZZ(): simple exponential smoothing (trend 0) or the methods of
+# Holt (1 additive, 2 multiplicative trend) and Holt-Winters (season 1 or 2),
+# with simple starting values and the smoothing parameters that minimize the sum
+# of squared errors. ets() of R uses it for constant and for very short series.
+function _holtwinters(x, m, freq, trend, season; alpha = nothing)
+    n = length(x)
+    (season == 2 && !(minimum(x) > 0)) && throw(PanelAutoError("data must be positive"))
+    full = na_interp(x, freq)
+    b0   = 0.0
+    if season == 0
+        m, l0, s0 = 1, full[1], ones(1)
+        if trend > 0
+            n < 2 && throw(PanelAutoError("not enough observations"; code = 2001))
+            b0 = trend == 2 ? full[2] / full[1] : full[2] - full[1]
+        end
+    else
+        n < 2m && throw(PanelAutoError("not enough observations"; code = 2001))
+        l0 = mean(full[1:m])
+        b0 = (mean(full[m+1:2m]) - l0) / m
+        s0 = season == 1 ? full[1:m] .- l0 : full[1:m] ./ l0
+    end
+    free = [alpha === nothing, trend > 0, season > 0]
+    base = [alpha === nothing ? 0.0 : Float64(alpha), 0.0, 0.0]
+    function run(p)
+        q = copy(base); q[free] = p
+        q, _zzhw(x, q..., season, m, trend == 2, l0, b0, s0)
+    end
+    par = Float64[]
+    if any(free)
+        a     = alpha === nothing ? 0.2 / m : alpha
+        start = [a, 0.1a, 0.05 * (1 - a)][free]
+        par, _, conv = try
+            lbfgsb(start, p -> run(p)[2][1], zeros(length(start)), ones(length(start)))
+        catch
+            throw(PanelAutoError("optimization failure"))
+        end
+        0 < conv <= 50 && throw(PanelAutoError("optimization failure"))
+    end
+    (al, be, ga), (sse, fits, res, level, tr, se) = run(par)
+    states = reshape(level, :, 1)
+    trend > 0 && (states = hcat(states, tr))
+    if season > 0
+        states = hcat(states, (se[m-i:m-i+n] for i in 0:m-1)...)
+    end
+    err = season == 2 || trend == 2 ? 2 : 1
+    par = [al, be, ga][[true, trend > 0, season > 0]]
+    r2  = filter(!isnan, (err == 2 ? res ./ fits : res) .^ 2)
+    EtsFit(Dict{Symbol, Any}(
+        :method => "ETS($(_LE[err]),$(_LT[trend + 1]),$(_LT[season + 1]))",
+        :components => (_LE[err], _LT[trend + 1], _LT[season + 1], false),
+        :error => err, :trend => trend, :season => season, :damped => false,
+        :m => m, :par => vcat(par, states[1, :]), :alpha => al,
+        :beta => trend > 0 ? be : nothing, :gamma => season > 0 ? ga : nothing,
+        :phi => nothing, :initstate => states[1, :], :states => states,
+        :lik => NaN, :loglik => NaN, :aic => NaN, :bic => NaN, :aicc => NaN,
+        :mse => NaN, :amse => NaN, :sse => sse,
+        :sigma2 => isempty(r2) ? NaN : mean(r2), :residuals => res,
+        :fitted => fits, :nobs => n, :k => length(par) + size(states, 2) + 1,
+        :holtwinters => true))
+end
+
+# ets(): the methods of Holt-Winters, Holt or simple exponential smoothing for a
+# series too short for the likelihood
+function _short(y, m, ts, ss)
+    trend = ts == 'M' ? 2 : 1
+    hw(t, s) = try
+        _holtwinters(y, m, m, t, s)
+    catch err
+        err isa InterruptException && rethrow()
+        nothing
+    end
+    if ss in "AM"
+        fit = hw(trend, ss == 'A' ? 1 : 2)
+        fit === nothing || return fit
+    end
+    if ts in "AM"
+        fit = hw(trend, 0)
+        fit === nothing || return fit
+    end
+    fit1 = ts == 'N' && ss == 'N' ? nothing : hw(trend, 0)
+    fit2 = hw(0, 0)
+    fit2 === nothing && throw(PanelAutoError("not enough observations"; code = 2001))
+    fit1 !== nothing && fit1[:sigma2] < fit2[:sigma2] ? fit1 : fit2
+end
+
 """
-    ets(y; m = 1, model = "ZZZ", damped = nothing, additive_only = false,
+    ets(y; m = 1, model = nothing, damped = nothing, additive_only = false,
         allow_multiplicative_trend = false, restrict = true, ic = "aicc",
         bounds = "both", lower = [1e-4, 1e-4, 1e-4, 0.8],
         upper = [0.9999, 0.9999, 0.9999, 0.98], nmse = 3)
@@ -319,18 +445,29 @@ end
 Find the best exponential smoothing state space model ETS(E,T,S) of a time
 series by an information criterion, as `ets()` of the R package forecast.
 `m` is the seasonal period; `model` three letters of the error (A, M, Z),
-trend (N, A, M, Z) and season (N, A, M, Z), Z choosing. Returns an
-[`EtsFit`](@ref).
+trend (N, A, M, Z) and season (N, A, M, Z), Z choosing. By default "ZZZ", but a
+constant series gets simple exponential smoothing with alpha = 0.99999, as in R.
+Missing values (`NaN`) are filtered over, as in R. A very short series is
+estimated by the methods of Holt-Winters, Holt or simple exponential smoothing,
+without a likelihood (`:holtwinters` is `true` and the criteria are `NaN`).
+Returns an [`EtsFit`](@ref).
 """
-function ets(y::AbstractVector; m::Integer = 1, model::AbstractString = "ZZZ",
+function ets(y::AbstractVector; m::Integer = 1,
+             model::Union{AbstractString, Nothing} = nothing,
              damped = nothing, additive_only::Bool = false,
              allow_multiplicative_trend::Bool = false, restrict::Bool = true,
              ic::AbstractString = "aicc", bounds::AbstractString = "both",
              lower = [1e-4, 1e-4, 1e-4, 0.8],
              upper = [0.9999, 0.9999, 0.9999, 0.98], nmse::Int = 3)
     y = Float64.(collect(y))
-    any(isnan, y) && throw(PanelAutoError("missing values in the series"))
-    model = uppercase(model)
+    all(isnan, y) && throw(PanelAutoError("no observations"; code = 2000))
+    if model === nothing && is_constant(y)
+        fit = _holtwinters(y, 1, max(1, Int(m)), 0, 0; alpha = 0.99999)
+        fit[:method] = "Simple exponential smoothing"
+        fit[:models] = Dict{Symbol, Any}[]; fit[:ic] = ic; fit[:x] = y
+        return fit
+    end
+    model = model === nothing ? "ZZZ" : uppercase(model)
     (length(model) == 3 && model[1] in "AMZ" && model[2] in "NAMZ" &&
      model[3] in "NAMZ") ||
         throw(PanelAutoError("model must be three letters: error A, M or Z; " *
@@ -361,15 +498,18 @@ function ets(y::AbstractVector; m::Integer = 1, model::AbstractString = "ZZZ",
          (additive_only && (es == 'M' || ts == 'M' || ss == 'M'))) &&
             throw(PanelAutoError("Forbidden model combination"))
     end
-    pos = minimum(y) > 0
+    pos = minimum(filter(!isnan, y)) > 0
     (!pos && es == 'M') &&
         throw(PanelAutoError("Inappropriate model for data with negative or zero values"))
     (damped === true && ts == 'N') &&
         throw(PanelAutoError("Forbidden model combination"))
-    maximum(y) == minimum(y) && throw(PanelAutoError("the series is constant"))
     npars = 2 + 2 * (ts in "AM") + m * (ss in "AM") +
             (damped === nothing ? 0 : Int(damped))
-    n <= npars + 4 && throw(PanelAutoError("not enough observations"; code = 2001))
+    if count(!isnan, y) <= npars + 4
+        fit = _short(y, m, ts, ss)
+        fit[:models] = Dict{Symbol, Any}[]; fit[:ic] = ic; fit[:x] = y
+        return fit
+    end
     E = es == 'Z' ? (1, 2) : es == 'A' ? (1,) : (2,)
     T = ts == 'Z' ? (allow_multiplicative_trend ? (0, 1, 2) : (0, 1)) :
         ts == 'N' ? (0,) : ts == 'A' ? (1,) : (2,)
@@ -504,6 +644,8 @@ function forecast_ets(fit::EtsFit, h::Int = 10; level = [80, 95])
     end
     lv = Float64.(collect(level))
     z  = _qnorm.(0.5 .+ lv ./ 200)
+    # a variance of 0 can be slightly negative by rounding (NaN is kept)
+    var = max.(var, 0.0)
     sd = sqrt.(var)
     (mean = mean_, var = var, lower = mean_ .- sd * z', upper = mean_ .+ sd * z',
      level = lv)

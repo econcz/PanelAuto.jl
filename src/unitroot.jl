@@ -367,6 +367,37 @@ _approx(tt, idx, v) = [begin
          v[i] + (v[i + 1] - v[i]) * (t - idx[i]) / (idx[i + 1] - idx[i]))
     end for t in tt]
 
+# R's mean() without the missing values: the sum in two passes, so that the
+# mean of equal values is exact
+function _rmean(x)
+    v = filter(!isnan, x)
+    isempty(v) && return NaN
+    s = sum(v) / length(v)
+    isfinite(s) ? s + sum(v .- s) / length(v) : s
+end
+
+# the predictions of R's lm(y ~ X) for all rows, estimated on the rows `ok`: a
+# column that depends on the columns before it (tolerance 1e-7) is left out, as
+# in R's QR decomposition, e.g. if a season is never observed
+function _lm_predict(X, y, ok)
+    Z    = X[ok, :]
+    Q    = zeros(size(Z, 1), 0)
+    keep = Int[]
+    for j in axes(Z, 2)
+        v  = Z[:, j]
+        nv = norm(v)
+        for _ in 1:2
+            v = v .- Q * (Q' * v)
+        end
+        nr = norm(v)
+        if nr > 0 && nr >= 1e-7nv
+            Q = hcat(Q, v ./ nr)
+            push!(keep, j)
+        end
+    end
+    X[:, keep] * (Z[:, keep] \ y[ok])
+end
+
 """
     na_interp(x, m = 1)
 
@@ -390,8 +421,7 @@ function na_interp(x::AbstractVector, m::Int = 1)
     if m <= 1 || count(.!missg) <= 2m
         return _approx(tt, idx, x[.!missg])
     end
-    # lm(x ~ fourier(x, K) + poly(tt, degree)); the predictions do not depend
-    # on the basis of the polynomial
+    # lm(x ~ fourier(x, K) + poly(tt, degree))
     K    = min(m ÷ 2, 5)
     cols = Vector{Vector{Float64}}([ones(n)])
     for k in 1:K
@@ -401,12 +431,10 @@ function na_interp(x::AbstractVector, m::Int = 1)
     end
     deg = min(max(n ÷ 10, 1), 6)
     z   = (tt .- mean(tt)) ./ std(tt; corrected = false)
-    for d in 1:deg
-        push!(cols, z .^ d)
-    end
-    X    = reduce(hcat, cols)
-    beta = X[.!missg, :] \ x[.!missg]
-    x[missg] .= (X * beta)[missg]
+    # poly(): orthogonal polynomials
+    poly = Matrix(qr(reduce(hcat, [z .^ d for d in 0:deg])).Q)[:, 2:deg+1]
+    X    = hcat(reduce(hcat, cols), poly)
+    x[missg] .= _lm_predict(X, x, .!missg)[missg]
     season, _, _ = _stl(x, m; robust = true)
     sa   = _approx(tt, idx, (x .- season)[.!missg])
     x[missg] .= sa[missg] .+ season[missg]

@@ -188,7 +188,7 @@ function auto_arima(y::AbstractVector; m::Integer = 1, d = nothing,
     approximation === nothing && (approximation = length(x) > 150 || m > 12)
     freq = m < 1 ? 1 : round(Int, m)              # R's frequency(x)
     if is_constant(x)
-        fit = allowmean ? arima(x; fixed = [mean(filter(!isnan, x))]) :
+        fit = allowmean ? arima(x; fixed = [_rmean(x)]) :
                           arima(x; include_mean = false)
         _arima_criteria!(fit)
         fit[:x] = orig_x; fit[:constant] = true; fit[:xreg] = nothing
@@ -251,7 +251,7 @@ function auto_arima(y::AbstractVector; m::Integer = 1, d = nothing,
         fit = if xreg === nothing
             if D > 0 && d == 0
                 arima(x; order = (0, d, 0), seasonal = (0, D, 0), period = m,
-                      xreg = drift, fixed = [mean(filter(!isnan, dx ./ m))],
+                      xreg = drift, fixed = [_rmean(dx ./ m)],
                       xreg_names = ["drift"], method = meth)
             elseif D > 0 && d > 0
                 arima(x; order = (0, d, 0), seasonal = (0, D, 0), period = m,
@@ -260,7 +260,7 @@ function auto_arima(y::AbstractVector; m::Integer = 1, d = nothing,
                 arima(x; order = (0, d, 0), method = meth)
             elseif d < 2
                 arima(x; order = (0, d, 0), xreg = d == 1 ? drift : nothing,
-                      fixed = [mean(filter(!isnan, dx))],
+                      fixed = [_rmean(dx)],
                       xreg_names = d == 1 ? ["drift"] : nothing, method = meth)
             else
                 throw(PanelAutoError("Data follow a simple polynomial and " *
